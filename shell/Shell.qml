@@ -15,6 +15,7 @@ import qs.platform.clipboard
 import qs.platform.notifications
 import qs.platform.network
 import qs.platform.settings
+import qs.platform.theme
 import qs.platform.workspace
 import qs.shell
 
@@ -22,6 +23,10 @@ Scope {
     id: root
 
     readonly property var ipcFallbackScreen: SurfaceController.preferredScreen(WorkspaceService.focusedOutputName)
+
+    // Applies the configured interface and emoji fonts, then keeps them in
+    // sync while the settings panel is open.
+    FontService {}
 
     component DeferredPanelLoader: LazyLoader {
         id: panelLoader

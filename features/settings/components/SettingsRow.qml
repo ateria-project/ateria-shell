@@ -92,6 +92,7 @@ Rectangle {
                     visible: root.definition.type === "string"
 
                     text: root.stringDraft
+                    placeholderText: String(root.definition.placeholder ?? root.definition.defaultValue ?? "")
                     Accessible.name: String(root.definition.label ?? root.settingName)
                     onTextEdited: root.stringDraft = text
                     onEditingFinished: root.commitStringEdit()

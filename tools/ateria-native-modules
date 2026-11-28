@@ -3,7 +3,7 @@ set -eu
 
 source_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
 native_build_dir=${ATERIA_NATIVE_BUILD_DIR:-"$source_root/.build/native"}
-module_specs="Network:network Bluetooth:bluetooth Wallpaper:wallpaper Niri:niri Search:search"
+module_specs="Network:network Bluetooth:bluetooth Wallpaper:wallpaper Niri:niri Search:search Fonts:fonts"
 
 resolve_qml_install_dir() {
     if [ -n "${ATERIA_NATIVE_QML_INSTALL_DIR:-}" ]; then

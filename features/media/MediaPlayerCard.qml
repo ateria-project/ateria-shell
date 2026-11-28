@@ -52,7 +52,7 @@ Item {
     implicitWidth: root.designWidth
     implicitHeight: root.cardHeight * root.u
 
-    readonly property string fontFamily: "Roboto"
+    readonly property string fontFamily: Typography.family
     readonly property color cardFallback: "#1a1815"
     property color onArtwork: root.paletteColors.onSurface || "#f5f1e9"
     property color onArtworkMuted: root.paletteColors.onSurfaceVariant || "#a8a39b"

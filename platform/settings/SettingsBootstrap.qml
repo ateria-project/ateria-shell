@@ -7,6 +7,7 @@ import qs.features.wallpaper
 import qs.platform.media
 import qs.platform.notifications
 import qs.platform.settings
+import qs.theme
 
 QtObject {
     property bool initialized: false
@@ -26,6 +27,7 @@ QtObject {
         registrationSucceeded = SettingsService.registerSchema("bar", BarSettings.schema) && registrationSucceeded;
         registrationSucceeded = SettingsService.registerSchema("launcher", LauncherSettings.schema) && registrationSucceeded;
         registrationSucceeded = SettingsService.registerSchema("wallpaper", WallpaperSettings.schema) && registrationSucceeded;
+        registrationSucceeded = SettingsService.registerSchema("typography", TypographySettings.schema) && registrationSucceeded;
 
         if (!registrationSucceeded) {
             console.error("SettingsBootstrap: schema registration failed");
