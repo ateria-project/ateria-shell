@@ -52,7 +52,6 @@ Item {
     implicitWidth: root.designWidth
     implicitHeight: root.cardHeight * root.u
 
-    readonly property string fontFamily: Typography.family
     readonly property color cardFallback: "#1a1815"
     property color onArtwork: root.paletteColors.onSurface || "#f5f1e9"
     property color onArtworkMuted: root.paletteColors.onSurfaceVariant || "#a8a39b"
@@ -498,21 +497,19 @@ Item {
                     color: root.lightContent
                 }
 
-                Text {
+                M3Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: qsTr("This phone")
                     color: root.lightContent
-                    font.family: root.fontFamily
                     font.pixelSize: root.pillFontSize
                     font.weight: Font.Medium
-                    renderType: Text.QtRendering
                     textFormat: Text.PlainText
                 }
             }
         }
         */
 
-        Text {
+        M3Text {
             id: titleText
 
             x: root.inset
@@ -520,16 +517,14 @@ Item {
             width: root.textWidth
             text: root.title
             color: root.onArtwork
-            font.family: root.fontFamily
             font.pixelSize: root.titleFontSize
             font.weight: Font.Medium
             elide: Text.ElideRight
             maximumLineCount: 1
             textFormat: Text.PlainText
-            renderType: Text.QtRendering
         }
 
-        Text {
+        M3Text {
             id: artistText
 
             x: root.inset
@@ -537,13 +532,11 @@ Item {
             width: root.textWidth
             text: root.artist
             color: root.onArtworkMuted
-            font.family: root.fontFamily
             font.pixelSize: root.artistFontSize
             font.weight: Font.Normal
             elide: Text.ElideRight
             maximumLineCount: 1
             textFormat: Text.PlainText
-            renderType: Text.QtRendering
         }
 
         // Expressive play/pause button.
