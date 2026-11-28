@@ -723,13 +723,13 @@ Item {
             Timer {
                 interval: 17
                 repeat: true
-                running: root.uisible
+                running: root.visible
                     && root.animationActive
                     && root.playedLength > 0
                     && root.displayPlaying
                     && !root.scrubbing
                     && !root.waveFlat
-                    && (!root.Window.window || root.Window.window.visible)
+                    && (!Window.window || Window.window.visible)
                 onTriggered: waveEffect.phase = (waveEffect.phase + interval / 1000 * Math.PI * 2) % (Math.PI * 2)
             }
         }
