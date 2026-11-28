@@ -10,6 +10,19 @@ Singleton {
     readonly property var browserApplications: MediaSettings.browserApplications
     readonly property var configuredApplications: MediaSettings.applications.map(value => root.normalizedApplicationName(value)).filter(value => value.length > 0)
     readonly property var players: Mpris.players.values
+    readonly property bool hasNonProxyPlayer: root.players.some(player => !root.playerIsProxy(player))
+    // Quickshell's desktop-entry scan is asynchronous. Bindings that use it
+    // need a revision dependency so they retry once the database is populated.
+    property int desktopEntriesRevision: 0
+
+    Connections {
+        target: DesktopEntries
+
+        function onApplicationsChanged() {
+            root.desktopEntriesRevision += 1;
+        }
+    }
+
     readonly property var activePlayer: {
         let selectedPlayer = null;
         let selectedScore = -1;
@@ -32,7 +45,49 @@ Singleton {
     readonly property bool isPlaying: root.available && root.activePlayer.isPlaying
     readonly property bool canTogglePlayback: root.available && (root.activePlayer.canTogglePlaying || (root.isPlaying ? root.activePlayer.canPause : root.activePlayer.canPlay))
     readonly property bool canGoNext: root.available && root.activePlayer.canGoNext
+    readonly property bool canGoPrevious: root.available && root.activePlayer.canGoPrevious
+    readonly property bool canSeek: root.available && root.activePlayer.canSeek
+    readonly property real position: root.available ? Number(root.activePlayer.position ?? 0) : 0
+    readonly property real length: root.available ? Number(root.activePlayer.length ?? 0) : 0
     readonly property string identity: root.available ? String(root.activePlayer.identity ?? "").trim() : ""
+    readonly property string desktopEntry: root.available ? String(root.activePlayer.desktopEntry ?? "").trim() : ""
+    // Quickshell stores desktop-entry ids without the ".desktop" suffix;
+    // MPRIS normally reports them that way too, but tolerate both.
+    function desktopEntryFor(value): var {
+        const id = String(value ?? "").trim();
+        if (id.length === 0)
+            return null;
+
+        const baseId = id.replace(/\.desktop$/i, "");
+        try {
+            return DesktopEntries.byId(baseId)
+                ?? DesktopEntries.byId(id)
+                ?? DesktopEntries.heuristicLookup(baseId)
+                ?? DesktopEntries.heuristicLookup(id);
+        } catch (error) {
+            // Desktop entry database unavailable; callers fall back to the
+            // raw basename or the player identity.
+            return null;
+        }
+    }
+
+    // MPRIS reports a desktop-file basename or a human identity, not always an
+    // icon name, so resolve it through the desktop entry database first.
+    readonly property string appIconName: {
+        // Retry after the asynchronous desktop-entry scan lands.
+        root.desktopEntriesRevision;
+
+        if (!root.available)
+            return "";
+
+        const desktopId = String(root.activePlayer.desktopEntry ?? "").trim();
+        const entry = root.desktopEntryFor(desktopId) ?? root.desktopEntryFor(root.identity);
+        const icon = entry ? String(entry.icon ?? "").trim() : "";
+        if (icon.length > 0)
+            return icon;
+
+        return desktopId.length > 0 ? desktopId.replace(/\.desktop$/i, "") : root.identity;
+    }
     readonly property string artist: {
         if (!root.available)
             return "";
@@ -87,8 +142,6 @@ Singleton {
         return !isListed;
     }
 
-
-
     function playerIsBrowser(player): bool {
         if (player === null || player === undefined)
             return false;
@@ -96,7 +149,24 @@ Singleton {
         return root.matchesHint(root.playerKey(player), root.browserApplications);
     }
 
+    // playerctld mirrors whichever player it last saw. Selecting it can pair
+    // a stale identity with another app's metadata, which bypasses the app
+    // filter and pins the wrong icon.
+    function playerIsProxy(player): bool {
+        if (player === null || player === undefined)
+            return false;
+
+        const dbusName = String(player.dbusName ?? "").toLowerCase();
+        const identity = String(player.identity ?? "").toLowerCase();
+        return dbusName.endsWith(".playerctld") || identity === "playerctld";
+    }
+
     function playerIsAllowed(player): bool {
+        // Prefer real services whenever they exist. A proxy is only a fallback
+        // for setups where playerctld is the sole registered service.
+        if (root.playerIsProxy(player) && root.hasNonProxyPlayer)
+            return false;
+
         return root.applicationIsAllowed(player);
     }
 
@@ -176,6 +246,24 @@ Singleton {
             return false;
 
         player.next();
+        return true;
+    }
+
+    function previousTrack(): bool {
+        const player = root.activePlayer;
+        if (player === null || !player.canGoPrevious)
+            return false;
+
+        player.previous();
+        return true;
+    }
+
+    function seekTo(seconds: real): bool {
+        const player = root.activePlayer;
+        if (player === null || !player.canSeek || !Number.isFinite(seconds))
+            return false;
+
+        player.position = Math.max(0, Math.min(seconds, root.length > 0 ? root.length : seconds));
         return true;
     }
 }

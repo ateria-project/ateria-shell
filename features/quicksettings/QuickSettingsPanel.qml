@@ -4,9 +4,12 @@ import QtQuick.Effects
 import Quickshell.Wayland
 import qs.components
 import qs.features.bluetooth
+import qs.features.media
 import qs.features.quicksettings.pages
+import qs.platform.appicons
 import qs.platform.bluetooth
 import qs.platform.display
+import qs.platform.media
 import qs.shell
 import qs.theme
 
@@ -16,6 +19,9 @@ TransientPanelWindow {
     property real panelWidth: 396
     property real maximumPanelHeight: 500
     property real _pageTravelDistance: panelWidth
+    // Android places the media player under the shade with a small gap.
+    readonly property real mediaCardGap: 8
+    readonly property bool mediaCardVisible: MprisService.available && navigationStack.depth <= 1
 
     open: SurfaceController.quickSettingsOpen
     targetScreen: SurfaceController.quickSettingsScreen
@@ -62,6 +68,7 @@ TransientPanelWindow {
 
     DismissibleOverlay {
         excludedItem: panelPresentation
+        additionalExcludedItems: [mediaCard]
         enabled: root.interactive
         onDismissed: SurfaceController.closeQuickSettings()
     }
@@ -180,11 +187,59 @@ TransientPanelWindow {
         layer.enabled: panelViewport.roundedClipActive
     }
 
+    // System media player, as a separate card under the panel with a gap.
+    Item {
+        id: mediaCardHost
+
+        anchors {
+            top: parent.top
+            right: parent.right
+        }
+        anchors.topMargin: panelViewport.anchors.topMargin + panelViewport.height + root.mediaCardGap
+        anchors.rightMargin: panelViewport.anchors.rightMargin
+        width: panelViewport.width
+        height: mediaCard.implicitHeight
+        visible: root.mediaCardVisible
+        enabled: root.interactive
+
+        PresentationLayer {
+            id: mediaPresentation
+
+            anchors.fill: parent
+            // The card travels with the panel so the gap stays constant; the
+            // slide distance below includes it, so both clear the screen.
+            offsetY: panelPresentation.offsetY
+
+            MediaPlayerCard {
+                id: mediaCard
+
+                width: parent.width
+                title: MprisService.title
+                artist: MprisService.artist
+                artworkUrl: MprisService.artworkUrl
+                appIconSource: AppIconResolver.source(MprisService.appIconName, 64)
+                paletteColors: MediaPalette.colors
+                animationActive: root.mounted && root.mediaCardVisible
+                playing: MprisService.isPlaying
+                canGoNext: MprisService.canGoNext
+                canGoPrevious: MprisService.canGoPrevious
+                canSeek: MprisService.canSeek
+                position: MprisService.position
+                duration: MprisService.length
+                onPlayPauseRequested: MprisService.togglePlayback()
+                onNextRequested: MprisService.nextTrack()
+                onPreviousRequested: MprisService.previousTrack()
+                onSeekRequested: seconds => MprisService.seekTo(seconds)
+            }
+        }
+    }
+
     SlideTransition {
         id: panelTransition
 
         target: panelPresentation
-        hiddenOffsetY: -(panelViewport.height + panelViewport.anchors.topMargin + 5)
+        hiddenOffsetY: -(panelViewport.height + panelViewport.anchors.topMargin + 5
+            + (root.mediaCardVisible ? root.mediaCardGap + mediaCardHost.height : 0))
         onTransitionFinished: generation => root.completeTransition(generation)
     }
 

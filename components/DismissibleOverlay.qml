@@ -8,19 +8,32 @@ MouseArea {
     id: root
 
     required property Item excludedItem
+    // Further surfaces that sit outside `excludedItem` but are part of the
+    // same panel, e.g. a detached card under it.
+    property var additionalExcludedItems: []
 
     signal dismissed
 
     anchors.fill: parent
     acceptedButtons: Qt.LeftButton
 
+    function containsPointer(item, mouse): bool {
+        if (item === null || item === undefined)
+            return false;
+
+        const point = item.mapFromItem(root, mouse.x, mouse.y);
+        return point.x >= 0 && point.y >= 0 && point.x < item.width && point.y < item.height;
+    }
+
     onClicked: mouse => {
-        const point = root.excludedItem.mapFromItem(root, mouse.x, mouse.y);
-        const outside = point.x < 0
-            || point.y < 0
-            || point.x >= root.excludedItem.width
-            || point.y >= root.excludedItem.height;
-        if (outside)
-            root.dismissed();
+        if (root.containsPointer(root.excludedItem, mouse))
+            return;
+
+        for (const item of root.additionalExcludedItems) {
+            if (root.containsPointer(item, mouse))
+                return;
+        }
+
+        root.dismissed();
     }
 }
