@@ -10,10 +10,10 @@ Item {
     property bool indeterminate: false
     property color color: Theme.scheme.primary
     property color trackColor: Theme.scheme.primaryContainer
-    readonly property real indicatorSize: 40
-    readonly property real indicatorInset: 4
-    readonly property real trackThickness: 4
-    readonly property real indicatorTrackGapSize: 4
+    property real indicatorSize: 40
+    property real indicatorInset: 4
+    property real trackThickness: 4
+    property real indicatorTrackGapSize: 4
     readonly property bool indeterminateTrackVisible: false
     readonly property int animationDuration: 5400
 
@@ -26,6 +26,10 @@ Item {
     onTrackColorChanged: ring.requestPaint()
     onIndeterminateChanged: ring.requestPaint()
     onAnimationFractionChanged: ring.requestPaint()
+    onIndicatorSizeChanged: ring.requestPaint()
+    onIndicatorInsetChanged: ring.requestPaint()
+    onTrackThicknessChanged: ring.requestPaint()
+    onIndicatorTrackGapSizeChanged: ring.requestPaint()
 
     Canvas {
         id: ring

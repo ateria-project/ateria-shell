@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell.Widgets
 import qs.components
 import qs.platform.media
+import qs.platform.power
 import qs.theme
 
 Rectangle {
@@ -19,6 +20,12 @@ Rectangle {
     readonly property real maximumTextWidth: root.maximumWidth - root.fixedContentWidth
     readonly property real fittedTextWidth: Math.min(titleText.implicitWidth, root.maximumTextWidth)
     readonly property bool playing: MprisService.isPlaying
+    readonly property real position: MprisService.position
+    readonly property real length: MprisService.length
+    property real shownPosition: 0
+    readonly property real progressFraction: root.length > 0
+        ? Math.max(0, Math.min(1, root.shownPosition / root.length))
+        : 0
     readonly property bool activeArtworkReady: {
         const active = root.activeArtworkSlot === 0 ? artworkA : artworkB;
         return active.status === Image.Ready && active.source.toString().length > 0;
@@ -49,6 +56,11 @@ Rectangle {
         }
         root.inactiveHidden = false;
         inactivityTimer.restart();
+    }
+
+    function syncPosition() {
+        const position = Math.max(0, MprisService.position);
+        root.shownPosition = root.length > 0 ? Math.min(position, root.length) : position;
     }
 
     function updateArtwork(source: string) {
@@ -98,7 +110,7 @@ Rectangle {
 
     function startArtworkRotation() {
         const key = root.pendingArtworkRotationKey;
-        if (key.length === 0 || key === root.rotatedArtworkKey || !root.isActive || !root.activeArtworkReady)
+        if (key.length === 0 || key === root.rotatedArtworkKey || !root.isActive || !root.activeArtworkReady || PowerService.powerSaver)
             return;
 
         root.rotatedArtworkKey = key;
@@ -191,12 +203,15 @@ Rectangle {
     onPlayingChanged: {
         root.updateInactivityState();
     }
+    onPositionChanged: root.syncPosition()
+    onLengthChanged: root.syncPosition()
     onIsActiveChanged: root.startArtworkRotation()
     onActiveArtworkReadyChanged: root.startArtworkRotation()
     onHoveredChanged: root.updateMarquee()
     Component.onCompleted: {
         root.updateInactivityState();
         root.updateArtwork(MprisService.artworkUrl);
+        root.syncPosition();
         root.scheduleArtworkRotation();
         root.requestInitialMarquee();
     }
@@ -215,6 +230,7 @@ Rectangle {
 
         function onAvailableChanged() {
             root.updateInactivityState();
+            root.syncPosition();
         }
     }
 
@@ -244,6 +260,17 @@ Rectangle {
         onTriggered: root.inactiveHidden = true
     }
 
+    // Advance the ring locally between MPRIS position updates. Quickshell
+    // deliberately does not emit position changes every second, so reading
+    // the property on a timer returns a stale value. A one-second step is
+    // subpixel at this size; power saver halves the wakeups.
+    Timer {
+        interval: PowerService.powerSaver ? 2000 : 1000
+        repeat: true
+        running: root.isActive && root.playing && root.length > 0 && root.shownPosition < root.length
+        onTriggered: root.shownPosition = Math.min(root.length, root.shownPosition + interval / 1000)
+    }
+
     Connections {
         target: MediaSettings
 
@@ -253,6 +280,20 @@ Rectangle {
 
         function onInactiveTimeoutChanged() {
             root.updateInactivityState();
+        }
+    }
+
+    Connections {
+        target: PowerService
+
+        function onPowerSaverChanged() {
+            if (PowerService.powerSaver) {
+                artworkRotation.stop();
+                artworkClip.rotation = 0;
+                root.rotatedArtworkKey = "";
+            } else {
+                root.startArtworkRotation();
+            }
         }
     }
 
@@ -299,8 +340,8 @@ Rectangle {
 
                 anchors.fill: parent
                 visible: root.activeArtworkSlot === 0 && status === Image.Ready
-                sourceSize.width: 44
-                sourceSize.height: 44
+                sourceSize.width: root.artworkSize * 2
+                sourceSize.height: root.artworkSize * 2
                 asynchronous: true
                 cache: true
                 fillMode: Image.PreserveAspectCrop
@@ -315,8 +356,8 @@ Rectangle {
 
                 anchors.fill: parent
                 visible: root.activeArtworkSlot === 1 && status === Image.Ready
-                sourceSize.width: 44
-                sourceSize.height: 44
+                sourceSize.width: root.artworkSize * 2
+                sourceSize.height: root.artworkSize * 2
                 asynchronous: true
                 cache: true
                 fillMode: Image.PreserveAspectCrop
@@ -326,6 +367,19 @@ Rectangle {
                 }
             }
         }
+    }
+
+    // Compact determinate ring around the artwork.
+    M3ProgressRing {
+        anchors.centerIn: artworkClip
+        width: 28
+        height: 28
+        indicatorSize: 28
+        indicatorInset: 2
+        trackThickness: 2.5
+        indicatorTrackGapSize: 0
+        progress: root.progressFraction
+        visible: root.isActive && root.length > 0
     }
 
     M3Button {
