@@ -6,6 +6,7 @@ import qs.features.bluetooth
 import qs.features.calendar
 import qs.features.clipboard
 import qs.features.launcher
+import qs.features.lock
 import qs.features.notifications
 import qs.features.osd
 import qs.features.quicksettings
@@ -18,6 +19,7 @@ import qs.platform.notifications
 import qs.platform.network
 import qs.platform.osd
 import qs.platform.screenrecording
+import qs.platform.session
 import qs.platform.settings
 import qs.platform.weather
 import qs.platform.theme
@@ -92,6 +94,7 @@ Scope {
 
     Component.onCompleted: {
         SettingsBootstrap.initialize();
+        SessionService.initialize();
         WallpaperController.initialize();
         NotificationService.initialize();
         BluetoothService.initialize();
@@ -124,6 +127,10 @@ Scope {
     // Always instantiated so the first hardware key press has no startup cost.
     // The window itself stays unmounted until the service asks for it.
     Osd {}
+
+    // The session lock surface is created only while the compositor lock is
+    // active; instantiating the object keeps the Wayland protocol handler warm.
+    LockScreen {}
 
     DeferredPanelLoader {
         id: quickSettingsLoader
@@ -226,6 +233,34 @@ Scope {
 
         function brightnessDown(): void {
             OsdService.decreaseBrightness();
+        }
+    }
+
+    IpcHandler {
+        target: "session"
+
+        function lock(): void {
+            SessionService.lock();
+        }
+
+        function suspend(): void {
+            SessionService.suspend();
+        }
+
+        function isLocked(): bool {
+            return SessionService.locked;
+        }
+
+        function status(): string {
+            return JSON.stringify({
+                phase: LockService.phase,
+                active: LockService.active,
+                secure: LockService.secure,
+                ready: LockService.ready,
+                fallback: LockService.fallbackAvailable,
+                guardianLoaded: LockService.guardianLoaded,
+                guardianError: LockService.guardianError
+            });
         }
     }
 

@@ -25,6 +25,10 @@ Singleton {
         return NiriIpc.focusWindow(windowId);
     }
 
+    function powerOffMonitors(): bool {
+        return NiriIpc.powerOffMonitors();
+    }
+
     function quit() {
         NiriIpc.quit(true);
     }

@@ -154,6 +154,7 @@ public:
     bool workspaceFocusInFlight = false;
     bool windowFocusInFlight = false;
     bool quitInFlight = false;
+    bool powerOffInFlight = false;
     int reconnectDelay = InitialReconnectDelay;
     QString lastError;
 
@@ -427,6 +428,18 @@ public:
         });
     }
 
+    bool powerOffMonitors()
+    {
+        if (powerOffInFlight)
+            return false;
+
+        powerOffInFlight = true;
+        const QJsonObject request = actionRequest(QStringLiteral("PowerOffMonitors"), {});
+        return sendRequest(request, QStringLiteral("power-off-monitors"), [this](bool) {
+            powerOffInFlight = false;
+        });
+    }
+
     void setConnected(bool value)
     {
         if (connected == value)
@@ -487,4 +500,9 @@ bool NiriIpc::focusWindow(double windowId)
 bool NiriIpc::quit(bool skipConfirmation)
 {
     return d->quit(skipConfirmation);
+}
+
+bool NiriIpc::powerOffMonitors()
+{
+    return d->powerOffMonitors();
 }

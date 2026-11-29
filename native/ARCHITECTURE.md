@@ -34,3 +34,28 @@ For a staged non-root installation:
 ```sh
 ATERIA_NATIVE_QML_INSTALL_DIR=/tmp/ateria-qml tools/ateria-shell
 ```
+
+## Session module
+
+`native/session` exposes `Ateria.Session` (`SessionMonitor` and
+`LockGuardian`). `SessionMonitor` mirrors the current `systemd-logind` session
+over the system D-Bus:
+
+- `Lock` requests (including `loginctl lock-session`) are forwarded to QML;
+- `LockedHint` is kept in sync so other applications see the real lock state;
+- `PrepareForSleep` is surfaced so wallpapers can pause before suspend.
+
+The module also provides `findExecutable()` for in-process locker discovery.
+
+`LockGuardian` starts the detached `ateria-lock-guard` helper once the
+`ext-session-lock` is secure. The helper watches the shell PID and a heartbeat
+file in the runtime directory. If the shell crashes or stops responding while
+locked, it terminates the stale shell and hands the compositor lock to an
+external locker. Without an external locker the session deliberately stays
+locked; the lock surface warns about this before a failure occurs.
+
+The built-in Material 3 lock screen lives in `features/lock`. It uses
+Quickshell's `WlSessionLock` (`ext-session-lock`) and `PamContext` with the
+dedicated `assets/pam.d/ateria-lock` stack. `LockService` owns the whole lock
+lifecycle, including retries, PAM timeouts, logind's `LockedHint` and the
+external fallback; `SessionService` only owns idle policy and suspend.

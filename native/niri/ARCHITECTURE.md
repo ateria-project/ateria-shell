@@ -24,6 +24,9 @@ reconnecting socket for `EventStream` and opens short-lived asynchronous sockets
 for actions. Cross-output workspace focus is serialized as `FocusMonitor`
 followed by `FocusWorkspace` only after the first response succeeds.
 
+`powerOffMonitors()` sends Niri's `PowerOffMonitors` action and is the
+compositor path used by the idle session policy.
+
 The event stream provides a complete initial snapshot before incremental events.
 Unknown event variants are intentionally forwarded unchanged so the provider can
 ignore or adopt them without changing the transport.

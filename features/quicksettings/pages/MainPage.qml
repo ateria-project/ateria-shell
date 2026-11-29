@@ -240,6 +240,16 @@ M3Panel {
                         }
 
                         PowerMenuItem {
+                            label: "Suspend"
+                            menuIcon: "bedtime"
+                            onActivated: {
+                                powerMenu.close();
+                                PowerService.suspend();
+                            }
+                            Layout.fillWidth: true
+                        }
+
+                        PowerMenuItem {
                             label: "Reboot"
                             menuIcon: "restart_alt"
                             onActivated: {

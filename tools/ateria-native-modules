@@ -3,7 +3,8 @@ set -eu
 
 source_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
 native_build_dir=${ATERIA_NATIVE_BUILD_DIR:-"$source_root/.build/native"}
-module_specs="Network:network Bluetooth:bluetooth Wallpaper:wallpaper Niri:niri Search:search Fonts:fonts"
+module_specs="Network:network Bluetooth:bluetooth Wallpaper:wallpaper Niri:niri Search:search Fonts:fonts Session:session"
+lock_guard_binary="$native_build_dir/session/ateria-lock-guard"
 
 resolve_qml_install_dir() {
     if [ -n "${ATERIA_NATIVE_QML_INSTALL_DIR:-}" ]; then
@@ -32,6 +33,7 @@ module_build_signature() {
                 "$native_build_dir/qml/Ateria/$module_name/libateria_${target_name}plugin.so" \
                 "$native_build_dir/qml/Ateria/$module_name/qmldir"
         done
+        { [ ! -f "$lock_guard_binary" ] || sha256sum "$lock_guard_binary"; } 2>/dev/null || true
     } | sha256sum | awk '{print $1}'
 }
 
@@ -55,6 +57,10 @@ modules_are_installed() {
             return 1
         fi
     done
+
+    if [ ! -f "$install_dir/Ateria/Session/ateria-lock-guard" ]; then
+        return 1
+    fi
 }
 
 nearest_existing_parent() {
@@ -144,6 +150,10 @@ if [ "$needs_build" = 0 ]; then
             break
         fi
     done
+
+    if [ ! -f "$lock_guard_binary" ]; then
+        needs_build=1
+    fi
 fi
 
 if [ "$needs_build" = 0 ] \

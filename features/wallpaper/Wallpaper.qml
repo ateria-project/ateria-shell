@@ -5,6 +5,7 @@ import QtMultimedia
 import Quickshell
 import Quickshell.Wayland
 import qs.platform.power
+import qs.platform.session
 import qs.platform.workspace
 import qs.theme
 
@@ -65,7 +66,7 @@ PanelWindow {
         }
         return false;
     }
-    readonly property bool videoPlaybackSuppressed: PowerService.powerSaver || root.hasCoveringWindows
+    readonly property bool videoPlaybackSuppressed: PowerService.powerSaver || root.hasCoveringWindows || SessionService.locked || SessionService.suspending
     // Shader progress stays linear because each effect already shapes its own
     // motion. Longer transformations get more time to cross the display.
     readonly property var transitionGroups: [

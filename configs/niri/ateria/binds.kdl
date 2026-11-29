@@ -11,6 +11,9 @@ binds {
     Mod+V repeat=false hotkey-overlay-title="Open clipboard history" {
         spawn "qs" "ipc" "call" "clipboard" "toggle"
     }
+    Mod+L repeat=false hotkey-overlay-title="Lock the session" {
+        spawn-sh "qs ipc call session lock >/dev/null 2>&1 || swaylock"
+    }
 
     // Applications are configured in ../applications.kdl.
     Mod+T repeat=false hotkey-overlay-title="Open terminal" {
@@ -39,7 +42,6 @@ binds {
     Mod+H     { focus-column-left; }
     Mod+J     { focus-window-down; }
     Mod+K     { focus-window-up; }
-    Mod+L     { focus-column-right; }
 
     // Switch between apps in the current workspace.
     Mod+Shift+1 { focus-column-left; }

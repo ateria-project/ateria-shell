@@ -2,6 +2,7 @@ pragma Singleton
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.UPower
+import qs.platform.session
 
 Singleton {
     id: root
@@ -210,6 +211,10 @@ Singleton {
     }
 
     function lock() {
-        actionProcess.exec(["loginctl", "lock-session"]);
+        SessionService.lock();
+    }
+
+    function suspend() {
+        SessionService.suspend();
     }
 }

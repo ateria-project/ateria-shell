@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import qs.components
+import qs.platform.session
 import qs.platform.theme
 import qs.theme
 
@@ -15,6 +16,13 @@ Item {
     readonly property var groups: root.settingsController.groups(root.namespaceName)
     readonly property var category: root.settingsController.category(root.namespaceName)
     readonly property bool listEditorOpen: contentStack.depth > 1
+    readonly property string noticeText: {
+        if (root.namespaceName === "appearance")
+            return ThemeController.notice;
+        if (root.namespaceName === "session")
+            return SessionService.notice;
+        return "";
+    }
 
     function openListEditor(settingName: string, definition): void {
         if (root.listEditorOpen)
@@ -54,9 +62,9 @@ Item {
             }
 
             Rectangle {
-                id: appearanceNotice
+                id: pageNotice
 
-                visible: root.namespaceName === "appearance" && ThemeController.notice.length > 0
+                visible: root.noticeText.length > 0
                 anchors {
                     left: parent.left
                     right: parent.right
@@ -76,7 +84,7 @@ Item {
                         fill: parent
                         margins: Metrics.spacingMd
                     }
-                    text: ThemeController.notice
+                    text: root.noticeText
                     color: Theme.scheme.onErrorContainer
                     font.pixelSize: 13
                     wrapMode: Text.Wrap
@@ -90,7 +98,7 @@ Item {
                 anchors {
                     left: parent.left
                     right: parent.right
-                    top: appearanceNotice.visible ? appearanceNotice.bottom : pageHeader.bottom
+                    top: pageNotice.visible ? pageNotice.bottom : pageHeader.bottom
                     bottom: parent.bottom
                 }
                 model: root.groups

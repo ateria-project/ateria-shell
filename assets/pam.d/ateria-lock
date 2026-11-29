@@ -1,0 +1,9 @@
+#%PAM-1.0
+# Dedicated authentication stack for the Ateria lock screen.
+# Keep this separate from login so a lock screen cannot be affected by
+# console-only rules such as pam_nologin or pam_securetty.
+
+auth    required                    pam_faillock.so     preauth
+auth    [success=1 default=bad]     pam_unix.so         nullok
+auth    [default=die]               pam_faillock.so     authfail
+auth    required                    pam_faillock.so     authsucc

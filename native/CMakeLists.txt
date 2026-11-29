@@ -35,6 +35,7 @@ add_subdirectory(wallpaper)
 add_subdirectory(niri)
 add_subdirectory(search)
 add_subdirectory(fonts)
+add_subdirectory(session)
 
 # Keep runtime plugins behind one target so the launcher avoids compiling
 # development-only targets from a test-enabled build tree.
@@ -46,4 +47,6 @@ add_custom_target(ateria_native_modules
         ateria_niriplugin
         ateria_searchplugin
         ateria_fontsplugin
+        ateria_sessionplugin
+        ateria_lock_guard
 )

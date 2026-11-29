@@ -30,6 +30,7 @@ public:
                                     const QString &focusedOutputName = {});
     Q_INVOKABLE bool focusWindow(double windowId);
     Q_INVOKABLE bool quit(bool skipConfirmation = true);
+    Q_INVOKABLE bool powerOffMonitors();
 
 signals:
     void connectedChanged();

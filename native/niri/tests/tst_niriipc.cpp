@@ -42,6 +42,7 @@ class NiriIpcTest : public QObject
 private slots:
     void receivesEventStream();
     void sendsFocusWindowAction();
+    void powerOffsMonitors();
     void serializesCrossOutputWorkspaceFocus();
     void rejectsInvalidOrUnavailableActions();
 };
@@ -117,6 +118,37 @@ void NiriIpcTest::sendsFocusWindowAction()
     QCOMPARE(request,
              QByteArrayLiteral("{\"Action\":{\"FocusWindow\":{\"id\":42}}}\n"));
     QCOMPARE(completedSpy.constFirst().constFirst().toString(), QStringLiteral("focus-window"));
+}
+
+void NiriIpcTest::powerOffsMonitors()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString socketPath = directory.filePath(QStringLiteral("niri.sock"));
+    ScopedEnvironmentVariable environment("NIRI_SOCKET", socketPath.toUtf8());
+
+    QLocalServer server;
+    QVERIFY(server.listen(socketPath));
+    QByteArray request;
+    QObject::connect(&server, &QLocalServer::newConnection, &server, [&] {
+        QLocalSocket *peer = server.nextPendingConnection();
+        QObject::connect(peer, &QLocalSocket::readyRead, &server, [&, peer] {
+            request.append(peer->readAll());
+            if (!request.contains('\n'))
+                return;
+            peer->write(QByteArrayLiteral("{\"Ok\":\"Handled\"}\n"));
+            peer->flush();
+        });
+    });
+
+    NiriIpc ipc;
+    QSignalSpy completedSpy(&ipc, &NiriIpc::actionCompleted);
+    QVERIFY(ipc.powerOffMonitors());
+    QTRY_COMPARE_WITH_TIMEOUT(completedSpy.count(), 1, 2000);
+    QCOMPARE(request,
+             QByteArrayLiteral("{\"Action\":{\"PowerOffMonitors\":{}}}\n"));
+    QCOMPARE(completedSpy.constFirst().constFirst().toString(),
+             QStringLiteral("power-off-monitors"));
 }
 
 void NiriIpcTest::serializesCrossOutputWorkspaceFocus()

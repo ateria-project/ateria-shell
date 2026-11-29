@@ -25,4 +25,6 @@ function(ateria_install_qml_module target)
 
     set_property(TARGET ${module_plugin_target} APPEND PROPERTY
         INSTALL_RPATH "$ORIGIN")
+
+    set(${target}_install_dir "${module_install_dir}" PARENT_SCOPE)
 endfunction()
