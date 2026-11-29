@@ -29,6 +29,13 @@ Singleton {
         // Calling this function explicitly constructs the singleton and its
         // NotificationServer. Construction claims org.freedesktop.Notifications.
         root.initialized = true;
+
+        // Transient notifications are popup-only. A reload can leave stale
+        // entries in the tracking model, so drop them when starting up.
+        for (const notification of root.trackedNotifications.slice()) {
+            if (notification !== null && notification !== undefined && notification.transient)
+                root.expire(notification);
+        }
     }
 
     function setDoNotDisturb(value: bool): bool {
@@ -141,6 +148,11 @@ Singleton {
             // they are explicitly tracked by the server.
             notification.tracked = true;
             root.notificationReceived(notification);
+
+            // A transient notification has no popup under Do Not Disturb, so
+            // release it right away instead of leaving it tracked.
+            if (notification.transient && NotificationSettings.doNotDisturb)
+                root.expire(notification);
         }
     }
 }

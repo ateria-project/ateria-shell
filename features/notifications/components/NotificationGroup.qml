@@ -232,6 +232,8 @@ Control {
                         model: root.expanded ? root.notifications : null
 
                         delegate: SwipeToDismiss {
+                            id: memberDelegate
+
                             required property int index
                             required property var modelData
 
@@ -243,7 +245,7 @@ Control {
                             // member's target height immediately prevents two
                             // sequential resize animations.
                             animateContentResize: false
-                            showSeparator: index < root.notificationCount - 1
+                            showSeparator: memberDelegate.index < root.notificationCount - 1
                             onDismissed: {
                                 if (modelData)
                                     root.dismissMember(modelData);

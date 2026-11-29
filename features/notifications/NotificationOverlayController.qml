@@ -106,10 +106,19 @@ Singleton {
         if (root.visibleRequested)
             return;
 
+        // Transient notifications only exist for their popup. Expire them as
+        // soon as the overlay closes so they never linger in the tracking model
+        // or the notification center.
+        const transientNotifications = root.notifications.filter(notification => {
+            return notification !== null && notification !== undefined && notification.transient;
+        });
         root.notifications = [];
         root.hovered = false;
         root.remainingDuration = root.displayDuration;
         root.expansionRevision++;
+
+        for (const notification of transientNotifications)
+            NotificationService.expire(notification);
     }
 
     function dismissGroup(group): bool {
