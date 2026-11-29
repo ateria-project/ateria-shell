@@ -94,35 +94,13 @@ ClippingRectangle {
         }
         height: root.sceneHeight
 
-        onWidthChanged: if (sceneTexture) sceneTexture.scheduleUpdate()
-        onHeightChanged: if (sceneTexture) sceneTexture.scheduleUpdate()
-
         Image {
-            id: sceneImage
-
             anchors.fill: parent
             source: WeatherService.displayFrogImage
             fillMode: Image.Stretch
             asynchronous: true
             cache: true
             smooth: true
-
-            // The scene is static, so keep the texture off the live render
-            // path and only refresh it when the artwork changes. A cached
-            // image may not change status, so schedule a second update after
-            // the source swap has settled.
-            onSourceChanged: {
-                if (sceneTexture) {
-                    sceneTexture.scheduleUpdate();
-                    sceneUpdateTimer.restart();
-                }
-            }
-            onStatusChanged: {
-                if (status === Image.Ready && sceneTexture) {
-                    sceneTexture.scheduleUpdate();
-                    sceneUpdateTimer.stop();
-                }
-            }
         }
     }
 
@@ -144,19 +122,9 @@ ClippingRectangle {
         anchors.fill: sceneSource
         sourceItem: sceneSource
         hideSource: true
-        live: false
+        live: true
         smooth: true
     }
-
-    Timer {
-        id: sceneUpdateTimer
-
-        interval: 80
-        repeat: false
-        onTriggered: if (sceneTexture) sceneTexture.scheduleUpdate()
-    }
-
-    Component.onCompleted: sceneTexture.scheduleUpdate()
 
     ShaderEffectSource {
         id: sceneMaskTexture
@@ -164,12 +132,8 @@ ClippingRectangle {
         anchors.fill: sceneMask
         sourceItem: sceneMask
         hideSource: true
-        live: false
+        live: true
         smooth: true
-
-        onWidthChanged: scheduleUpdate()
-        onHeightChanged: scheduleUpdate()
-        Component.onCompleted: scheduleUpdate()
     }
 
     MultiEffect {
