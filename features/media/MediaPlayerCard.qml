@@ -22,6 +22,7 @@ Item {
     property string title: ""
     property string artist: ""
     property string artworkUrl: ""
+    property string trackKey: ""
     property string appIconSource: ""
     // Material You roles extracted from the artwork; the fallbacks keep the
     // card themed before extraction finishes or when there is no artwork.
@@ -265,6 +266,7 @@ Item {
             property int activeSlot: -1
             property int incomingSlot: -1
             property bool ready: false
+            property string appliedTrackKey: ""
 
             readonly property bool hasReadyImage: artworkA.status === Image.Ready
                 || artworkB.status === Image.Ready
@@ -303,12 +305,27 @@ Item {
             }
 
             onUrlChanged: {
-                if (artworkLayer.ready)
+                if (!artworkLayer.ready)
+                    return;
+
+                if (url.length === 0) {
+                    artworkLayer.appliedTrackKey = "";
+                    artworkLayer.setSource("");
+                    return;
+                }
+
+                // Ignore rotating temp-file URLs for the same track.
+                if (root.trackKey !== artworkLayer.appliedTrackKey) {
+                    artworkLayer.appliedTrackKey = root.trackKey;
                     artworkLayer.setSource(url);
+                }
             }
             Component.onCompleted: {
                 artworkLayer.ready = true;
-                artworkLayer.setSource(url);
+                if (url.length > 0) {
+                    artworkLayer.appliedTrackKey = root.trackKey;
+                    artworkLayer.setSource(url);
+                }
             }
 
             Image {
@@ -317,7 +334,7 @@ Item {
                 anchors.fill: parent
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
-                cache: true
+                cache: false
                 visible: false
                 // The artwork is only ever shown blurred, so a smaller decode
                 // is indistinguishable and saves memory and upload bandwidth.
@@ -372,7 +389,7 @@ Item {
                 anchors.fill: parent
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
-                cache: true
+                cache: false
                 visible: false
                 sourceSize.width: 256
                 sourceSize.height: 256

@@ -217,6 +217,7 @@ TransientPanelWindow {
                 title: MprisService.title
                 artist: MprisService.artist
                 artworkUrl: MprisService.artworkUrl
+                trackKey: MprisService.trackKey
                 appIconSource: AppIconResolver.source(MprisService.appIconName, 64)
                 paletteColors: MediaPalette.colors
                 animationActive: root.mounted && root.mediaCardVisible

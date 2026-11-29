@@ -109,6 +109,17 @@ Singleton {
     }
     readonly property string artworkUrl: root.available ? String(root.activePlayer.trackArtUrl ?? "") : ""
     readonly property string displayText: root.available ? root.artist + " - " + root.title : ""
+    // Chromium rotates the artwork temp-file URL during playback even though
+    // the track has not changed. Use this stable key to avoid reloading the
+    // image and re-extracting the palette for every metadata update.
+    readonly property string trackKey: {
+        if (!root.available)
+            return "";
+
+        const metadata = root.activePlayer.metadata ?? {};
+        const trackId = String(metadata["mpris:trackid"] ?? "");
+        return [root.identity, trackId, root.artist, root.title].join("\u001f");
+    }
 
     function playerKey(player): string {
         return [

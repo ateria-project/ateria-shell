@@ -36,6 +36,7 @@ Rectangle {
     property int pendingArtworkSlot: -1
     property string requestedArtworkUrl: ""
     property bool artworkInitialized: false
+    property string artworkTrackKey: ""
     property string pendingArtworkRotationKey: ""
     property string rotatedArtworkKey: ""
     property bool initialMarqueeActive: false
@@ -61,6 +62,19 @@ Rectangle {
     function syncPosition() {
         const position = Math.max(0, MprisService.position);
         root.shownPosition = root.length > 0 ? Math.min(position, root.length) : position;
+    }
+
+    function syncArtwork() {
+        const trackKey = MprisService.trackKey;
+        const source = MprisService.artworkUrl;
+        if (trackKey !== root.artworkTrackKey) {
+            root.artworkTrackKey = trackKey;
+            root.updateArtwork(source);
+            return;
+        }
+        // The artwork may become available after the track metadata.
+        if (root.requestedArtworkUrl.length === 0 && source.length > 0)
+            root.updateArtwork(source);
     }
 
     function updateArtwork(source: string) {
@@ -100,7 +114,7 @@ Rectangle {
         root.pendingArtworkRotationKey = [
             MprisService.identity,
             MprisService.displayText,
-            MprisService.artworkUrl
+            MprisService.trackKey
         ].join("\u001f");
 
         // MPRIS metadata properties commonly change together. Wait until the
@@ -230,7 +244,8 @@ Rectangle {
     onHoveredChanged: root.updateMarquee()
     Component.onCompleted: {
         root.updateInactivityState();
-        root.updateArtwork(MprisService.artworkUrl);
+        root.artworkTrackKey = MprisService.trackKey;
+        root.syncArtwork();
         root.syncPosition();
         root.scheduleArtworkRotation();
         root.requestInitialMarquee();
@@ -240,7 +255,12 @@ Rectangle {
         target: MprisService
 
         function onArtworkUrlChanged() {
-            root.updateArtwork(MprisService.artworkUrl);
+            root.syncArtwork();
+            root.scheduleArtworkRotation();
+        }
+
+        function onTrackKeyChanged() {
+            root.syncArtwork();
             root.scheduleArtworkRotation();
         }
 
@@ -250,6 +270,7 @@ Rectangle {
 
         function onAvailableChanged() {
             root.updateInactivityState();
+            root.syncArtwork();
             root.syncPosition();
         }
     }
@@ -381,7 +402,7 @@ Rectangle {
                 sourceSize.width: root.artworkSize * 2
                 sourceSize.height: root.artworkSize * 2
                 asynchronous: true
-                cache: true
+                cache: false
                 fillMode: Image.PreserveAspectCrop
                 onStatusChanged: {
                     if (root.pendingArtworkSlot === 0 && (status === Image.Ready || status === Image.Error))
@@ -397,7 +418,7 @@ Rectangle {
                 sourceSize.width: root.artworkSize * 2
                 sourceSize.height: root.artworkSize * 2
                 asynchronous: true
-                cache: true
+                cache: false
                 fillMode: Image.PreserveAspectCrop
                 onStatusChanged: {
                     if (root.pendingArtworkSlot === 1 && (status === Image.Ready || status === Image.Error))

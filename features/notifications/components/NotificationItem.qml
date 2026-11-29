@@ -109,6 +109,7 @@ Control {
                     sourceSize.height: 64
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
+                    cache: false
                 }
             }
         }
@@ -209,6 +210,7 @@ Control {
                 sourceSize.height: 96
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
+                cache: false
             }
         }
 

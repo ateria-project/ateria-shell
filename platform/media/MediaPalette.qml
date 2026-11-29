@@ -44,18 +44,26 @@ Singleton {
     }
 
     function refresh(): void {
+        const trackKey = MprisService.trackKey;
         const url = String(MprisService.artworkUrl || "");
         const path = root.localPath(url);
 
+        if (trackKey.length === 0) {
+            root.artworkKey = "";
+            root.colors = root.fallback;
+            return;
+        }
+        if (trackKey === root.artworkKey)
+            return;
         if (path.length === 0 && !url.startsWith("http")) {
             root.artworkKey = "";
             root.colors = root.fallback;
             return;
         }
-        if (url === root.artworkKey)
-            return;
 
-        root.artworkKey = url;
+        // The temp-file URL can rotate while the track stays the same; only
+        // extract once per track.
+        root.artworkKey = trackKey;
         // Remote artwork has to be fetched before matugen can read it. The
         // temporary file is removed when the process exits.
         root.pendingCommand = path.length > 0
