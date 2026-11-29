@@ -267,6 +267,12 @@ Item {
             property int incomingSlot: -1
             property bool ready: false
             property string appliedTrackKey: ""
+            property string requestedUrl: ""
+            property string retriedUrl: ""
+            property real trackChangedAt: 0
+            // Artwork URLs that land just after a track change still belong to
+            // the new track; later rotations are ignored.
+            readonly property real artworkWindowMs: 1500
 
             readonly property bool hasReadyImage: artworkA.status === Image.Ready
                 || artworkB.status === Image.Ready
@@ -275,7 +281,7 @@ Item {
                 return slot === 0 ? artworkA : artworkB;
             }
 
-            function setSource(value) {
+            function setSource(value, forceReload) {
                 const source = String(value || "");
 
                 if (source.length === 0) {
@@ -289,6 +295,13 @@ Item {
                 const incoming = artworkLayer.activeSlot === 0 ? 1 : 0;
                 artworkLayer.incomingSlot = incoming;
                 const image = artworkLayer.imageFor(incoming);
+
+                // Some players reuse one artwork path while the file content
+                // changes between tracks. Re-assigning the same URL is a no-op
+                // for Image, so clear it first to force a fresh decode.
+                if (forceReload && String(image.source) === source)
+                    image.source = "";
+
                 image.source = source;
 
                 if (image.status === Image.Ready)
@@ -304,27 +317,84 @@ Item {
                 artworkClearTimer.restart();
             }
 
-            onUrlChanged: {
+            // A decode can fail while the player is still writing its artwork
+            // file (or on a transient network error). Retry once per URL so a
+            // single failure does not leave the previous cover on screen.
+            function retry(slot, source) {
+                if (artworkLayer.incomingSlot !== slot || source.length === 0)
+                    return;
+                // Ignore a failure for artwork that has already been replaced.
+                if (source !== artworkLayer.requestedUrl)
+                    return;
+                if (artworkLayer.retriedUrl === source)
+                    return;
+
+                artworkLayer.retriedUrl = source;
+                const image = artworkLayer.imageFor(slot);
+                image.source = "";
+                image.source = source;
+            }
+
+            // The artwork URL and the track key can change independently (and
+            // in either order: some players push a new artUrl first and the
+            // rest of the metadata a moment later). React to both, coalescing
+            // changes from the same metadata update so the image never ends up
+            // stuck on the previous track while the palette already updated.
+            function sync() {
                 if (!artworkLayer.ready)
                     return;
 
-                if (url.length === 0) {
-                    artworkLayer.appliedTrackKey = "";
+                const source = String(root.artworkUrl || "");
+                const trackKey = String(root.trackKey || "");
+                const now = Date.now();
+                const trackChanged = trackKey !== artworkLayer.appliedTrackKey;
+
+                if (source.length === 0) {
+                    artworkLayer.appliedTrackKey = trackKey;
+                    artworkLayer.requestedUrl = "";
+                    if (trackChanged)
+                        artworkLayer.trackChangedAt = now;
                     artworkLayer.setSource("");
                     return;
                 }
 
-                // Ignore rotating temp-file URLs for the same track.
-                if (root.trackKey !== artworkLayer.appliedTrackKey) {
-                    artworkLayer.appliedTrackKey = root.trackKey;
-                    artworkLayer.setSource(url);
+                if (trackChanged) {
+                    artworkLayer.appliedTrackKey = trackKey;
+                    artworkLayer.requestedUrl = source;
+                    artworkLayer.retriedUrl = "";
+                    artworkLayer.trackChangedAt = now;
+                    artworkLayer.setSource(source, true);
+                    return;
+                }
+
+                // Pick up artwork that becomes available after the metadata,
+                // or a fresh URL that arrives right after a track change.
+                // Steady-state rotations of the same track's temp-file URL are
+                // ignored so playback does not reload the image.
+                if (source !== artworkLayer.requestedUrl
+                        && (artworkLayer.requestedUrl.length === 0
+                            || now - artworkLayer.trackChangedAt < artworkLayer.artworkWindowMs)) {
+                    artworkLayer.requestedUrl = source;
+                    artworkLayer.retriedUrl = "";
+                    artworkLayer.setSource(source, true);
                 }
             }
+
+            function scheduleSync() {
+                Qt.callLater(artworkLayer.sync);
+            }
+
+            onUrlChanged: artworkLayer.scheduleSync()
             Component.onCompleted: {
                 artworkLayer.ready = true;
-                if (url.length > 0) {
-                    artworkLayer.appliedTrackKey = root.trackKey;
-                    artworkLayer.setSource(url);
+                artworkLayer.scheduleSync();
+            }
+
+            Connections {
+                target: root
+
+                function onTrackKeyChanged() {
+                    artworkLayer.scheduleSync();
                 }
             }
 
@@ -342,8 +412,12 @@ Item {
                 sourceSize.height: 256
 
                 onStatusChanged: {
-                    if (status === Image.Ready && artworkLayer.incomingSlot === 0)
-                        artworkLayer.activate(0);
+                    if (status === Image.Ready) {
+                        if (artworkLayer.incomingSlot === 0)
+                            artworkLayer.activate(0);
+                    } else if (status === Image.Error) {
+                        artworkLayer.retry(0, source);
+                    }
                 }
             }
 
@@ -395,8 +469,12 @@ Item {
                 sourceSize.height: 256
 
                 onStatusChanged: {
-                    if (status === Image.Ready && artworkLayer.incomingSlot === 1)
-                        artworkLayer.activate(1);
+                    if (status === Image.Ready) {
+                        if (artworkLayer.incomingSlot === 1)
+                            artworkLayer.activate(1);
+                    } else if (status === Image.Error) {
+                        artworkLayer.retry(1, source);
+                    }
                 }
             }
 

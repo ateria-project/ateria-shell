@@ -37,6 +37,10 @@ Rectangle {
     property string requestedArtworkUrl: ""
     property bool artworkInitialized: false
     property string artworkTrackKey: ""
+    property real trackChangedAt: 0
+    // Artwork URLs that land just after a track change still belong to the
+    // new track; later rotations are ignored.
+    readonly property real artworkWindowMs: 1500
     property string pendingArtworkRotationKey: ""
     property string rotatedArtworkKey: ""
     property bool initialMarqueeActive: false
@@ -67,18 +71,26 @@ Rectangle {
     function syncArtwork() {
         const trackKey = MprisService.trackKey;
         const source = MprisService.artworkUrl;
-        if (trackKey !== root.artworkTrackKey) {
+        const now = Date.now();
+        const trackChanged = trackKey !== root.artworkTrackKey;
+
+        if (trackChanged) {
             root.artworkTrackKey = trackKey;
-            root.updateArtwork(source);
+            root.trackChangedAt = now;
+            root.updateArtwork(source, true);
             return;
         }
-        // The artwork may become available after the track metadata.
-        if (root.requestedArtworkUrl.length === 0 && source.length > 0)
-            root.updateArtwork(source);
+        // The artwork may become available after the track metadata, or a
+        // fresh URL may land just after the track changed. Steady-state
+        // rotations of the same track's temp-file URL are ignored.
+        if (source.length > 0 && source !== root.requestedArtworkUrl
+                && (root.requestedArtworkUrl.length === 0
+                    || now - root.trackChangedAt < root.artworkWindowMs))
+            root.updateArtwork(source, true);
     }
 
-    function updateArtwork(source: string) {
-        if (root.artworkInitialized && source === root.requestedArtworkUrl)
+    function updateArtwork(source: string, forceReload: bool) {
+        if (root.artworkInitialized && source === root.requestedArtworkUrl && !forceReload)
             return;
 
         root.requestedArtworkUrl = source;
@@ -93,6 +105,10 @@ Rectangle {
 
         const incomingSlot = root.activeArtworkSlot === 0 ? 1 : 0;
         const incoming = incomingSlot === 0 ? artworkA : artworkB;
+        // Some players reuse one artwork path between tracks; re-assigning the
+        // same URL does not reload the image, so clear it first.
+        if (forceReload && incoming.source.toString() === source)
+            incoming.source = "";
         incoming.source = source;
         root.pendingArtworkSlot = incomingSlot;
 
