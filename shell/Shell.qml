@@ -7,6 +7,7 @@ import qs.features.calendar
 import qs.features.clipboard
 import qs.features.launcher
 import qs.features.notifications
+import qs.features.osd
 import qs.features.quicksettings
 import qs.features.settings
 import qs.features.wallpaper
@@ -15,6 +16,7 @@ import qs.platform.bluetooth
 import qs.platform.clipboard
 import qs.platform.notifications
 import qs.platform.network
+import qs.platform.osd
 import qs.platform.screenrecording
 import qs.platform.settings
 import qs.platform.weather
@@ -119,6 +121,10 @@ Scope {
         }
     }
 
+    // Always instantiated so the first hardware key press has no startup cost.
+    // The window itself stays unmounted until the service asks for it.
+    Osd {}
+
     DeferredPanelLoader {
         id: quickSettingsLoader
         requested: SurfaceController.quickSettingsOpen
@@ -211,6 +217,18 @@ Scope {
 
     // IPC entry points must remain available while their heavier panels are
     // unloaded. Bar buttons call SurfaceController directly.
+    IpcHandler {
+        target: "osd"
+
+        function brightnessUp(): void {
+            OsdService.increaseBrightness();
+        }
+
+        function brightnessDown(): void {
+            OsdService.decreaseBrightness();
+        }
+    }
+
     IpcHandler {
         target: "launcher"
 
