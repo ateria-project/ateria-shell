@@ -66,7 +66,6 @@ const scenes = {
         variants: [
             "07-hillside.webp",
             "07-mushroomhouse.webp",
-            "07-streetsidecafe-generic.webp",
         ],
     },
     "08": {
@@ -76,7 +75,6 @@ const scenes = {
         variants: [
             "08-hillside.webp",
             "08-mushroomhouse.webp",
-            "08-streetsidecafe-generic.webp",
         ],
     },
     "09": {
@@ -117,7 +115,6 @@ const scenes = {
         night: [
             "11-night-mushroomhouse.webp",
             "11-night-trainstation.webp",
-            "11-night-streetsidecafe-generic.webp",
         ],
     },
     "12": {
@@ -143,7 +140,6 @@ const scenes = {
         variants: [
             "13-hillside.webp",
             "13-mushroomhouse.webp",
-            "13-streetsidecafe-generic.webp",
         ],
         night: [
             "13-night-mushroomhouse.webp",
@@ -158,7 +154,6 @@ const scenes = {
         variants: [
             "15-hillside.webp",
             "15-mushroomhouse.webp",
-            "15-streetsidecafe-generic.webp",
         ],
         night: [
             "15-night-mushroomhouse.webp",
@@ -205,7 +200,6 @@ const scenes = {
             "19-urbancitypark.webp",
         ],
         night: [
-            "19-night-streetsidecafe-generic.webp",
             "19-night-mushroomhouse.webp",
         ],
     },
@@ -219,7 +213,6 @@ const scenes = {
             "20-mushroomhouse.webp",
         ],
         night: [
-            "20-night-streetsidecafe-generic.webp",
             "20-night-mushroomhouse.webp",
         ],
     },
@@ -230,12 +223,10 @@ const scenes = {
         kind: "storm",
         variants: [
             "22-mushroomhouse.webp",
-            "22-streetsidecafe-generic.webp",
             "22-walkableurbanstreet.webp",
         ],
         night: [
             "22-night-mushroomhouse.webp",
-            "22-night-streetsidecafe-generic.webp",
         ],
     },
     "24": {
@@ -249,7 +240,6 @@ const scenes = {
         ],
         night: [
             "24-night-mushroomhouse.webp",
-            "24-night-streetsidecafe-generic.webp",
         ],
     },
     "25": {
@@ -269,7 +259,6 @@ const scenes = {
         kind: "fog",
         variants: [
             "26-mushroomhouse.webp",
-            "26-streetsidecafe-generic.webp",
             "26-urbancitypark.webp",
         ],
         night: [
