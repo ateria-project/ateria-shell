@@ -37,7 +37,8 @@ PanelWindow {
     color: Theme.scheme.surface
 
     anchors {
-        top: true
+        top: !BarSettings.barAtBottom
+        bottom: BarSettings.barAtBottom
         left: true
         right: true
     }

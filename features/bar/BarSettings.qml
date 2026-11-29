@@ -4,7 +4,24 @@ import QtQuick
 import qs.platform.settings
 
 QtObject {
+    id: root
+
+    readonly property string topPosition: "top"
+    readonly property string bottomPosition: "bottom"
+
     readonly property var schema: ({
+            "position": {
+                type: "enum",
+                defaultValue: root.topPosition,
+                options: [
+                    { id: root.topPosition, label: qsTr("Top") },
+                    { id: root.bottomPosition, label: qsTr("Bottom") }
+                ],
+                label: qsTr("Bar position"),
+                description: qsTr("Places the bar along the top or bottom edge of the screen."),
+                group: "bar",
+                order: 5
+            },
             "combineWorkspacesAndWindows": {
                 type: "bool",
                 defaultValue: false,
@@ -63,6 +80,8 @@ QtObject {
             }
         })
 
+    readonly property string position: SettingsService.value("bar", "position") ?? root.topPosition
+    readonly property bool barAtBottom: root.position === root.bottomPosition
     readonly property bool combineWorkspacesAndWindows: SettingsService.value("bar", "combineWorkspacesAndWindows")
     readonly property bool showWorkspaceNumbers: SettingsService.value("bar", "showWorkspaceNumbers")
     readonly property bool showWorkspaceNumbersOnHover: SettingsService.value("bar", "showWorkspaceNumbersOnHover")
@@ -70,6 +89,14 @@ QtObject {
     readonly property bool useAppIcons: SettingsService.value("bar", "useAppIcons")
     readonly property bool systemTrayExpanded: SettingsService.value("bar", "systemTrayExpanded")
     readonly property bool showClockBackground: SettingsService.value("bar", "showClockBackground")
+
+    function setPosition(value) {
+        return SettingsService.setValue("bar", "position", value);
+    }
+
+    function resetPosition() {
+        return SettingsService.reset("bar", "position");
+    }
 
     function setCombineWorkspacesAndWindows(value) {
         return SettingsService.setValue("bar", "combineWorkspacesAndWindows", value);

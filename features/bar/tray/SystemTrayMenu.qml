@@ -12,6 +12,10 @@ PopupWindow {
 
     required property Item anchorItem
 
+    // The menu opens away from the bar: below it when the bar is on top and
+    // above it when the bar is on the bottom.
+    property bool opensBelow: true
+
     property var menuHandle: null
     property bool openPending: false
     property int openGeneration: 0
@@ -110,10 +114,11 @@ PopupWindow {
 
     anchor {
         item: root.anchorItem
-        edges: Edges.Bottom | Edges.Right
-        gravity: Edges.Bottom | Edges.Left
+        edges: root.opensBelow ? (Edges.Bottom | Edges.Right) : (Edges.Top | Edges.Right)
+        gravity: root.opensBelow ? (Edges.Bottom | Edges.Left) : (Edges.Top | Edges.Left)
         adjustment: PopupAdjustment.Flip | PopupAdjustment.Slide
-        margins.bottom: Metrics.spacingXs
+        margins.bottom: root.opensBelow ? Metrics.spacingXs : 0
+        margins.top: root.opensBelow ? 0 : Metrics.spacingXs
     }
 
     onClosed: {

@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import Quickshell.Services.SystemTray
 import qs.components
+import qs.features.bar
 import qs.theme
 import "components"
 
@@ -199,5 +200,6 @@ Rectangle {
         id: trayMenu
 
         anchorItem: root
+        opensBelow: !BarSettings.barAtBottom
     }
 }
