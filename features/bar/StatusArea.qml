@@ -4,6 +4,7 @@ import qs.components
 import qs.platform.audio
 import qs.platform.network
 import qs.platform.power
+import qs.platform.screenrecording
 import qs.shell
 import qs.theme
 
@@ -123,6 +124,15 @@ AbstractButton {
                     easing.type: Easing.InOutSine
                 }
             }
+        }
+
+        M3Text {
+            anchors.verticalCenter: parent.verticalCenter
+            visible: root.recording
+            text: ScreenRecorderService.elapsedText
+            color: Theme.scheme.error
+            font.pixelSize: 12
+            font.weight: Font.Medium
         }
     }
 

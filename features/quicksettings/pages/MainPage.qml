@@ -10,6 +10,7 @@ import qs.platform.display
 import qs.platform.network
 import qs.platform.notifications
 import qs.platform.power
+import qs.platform.screenrecording
 import Quickshell.Services.UPower
 import qs.shell
 import qs.theme
@@ -59,12 +60,31 @@ M3Panel {
             }
 
             QuickSettingsTile {
-                active: false
-                iconName: "screen_record"
-                title: "Screen record"
-                subtitle: "Ready"
+                active: ScreenRecorderService.recording || ScreenRecorderService.starting
+                iconName: ScreenRecorderService.recording ? "stop_circle" : "screen_record"
+                title: ScreenRecorderService.recording ? "Recording" : "Screen record"
+                subtitle: {
+                    if (ScreenRecorderService.stopping)
+                        return "Saving…";
+                    if (ScreenRecorderService.recording)
+                        return ScreenRecorderService.elapsedText;
+                    if (ScreenRecorderService.starting)
+                        return "Starting…";
+                    if (ScreenRecorderService.lastError.length > 0)
+                        return "Failed";
+                    return "Ready";
+                }
                 showDetails: false
                 Layout.fillWidth: true
+                onClicked: {
+                    if (ScreenRecorderService.recording) {
+                        ScreenRecorderService.stop();
+                        return;
+                    }
+
+                    if (ScreenRecorderService.start(root.controller?.screen?.name ?? ""))
+                        SurfaceController.closeQuickSettings();
+                }
             }
 
             QuickSettingsTile {

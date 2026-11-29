@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import qs.features.notifications.components
+import qs.platform.screenrecording
 import qs.platform.workspace
 import qs.theme
 import "tray"
@@ -149,6 +150,7 @@ PanelWindow {
             anchors.verticalCenter: parent.verticalCenter
             screen: window.screen
             hasBattery: true
+            recording: ScreenRecorderService.recording
         }
     }
 }

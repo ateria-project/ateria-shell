@@ -15,6 +15,7 @@ import qs.platform.bluetooth
 import qs.platform.clipboard
 import qs.platform.notifications
 import qs.platform.network
+import qs.platform.screenrecording
 import qs.platform.settings
 import qs.platform.weather
 import qs.platform.theme
@@ -259,6 +260,22 @@ Scope {
 
         function toggle(): void {
             SurfaceController.toggleSettings(root.ipcFallbackScreen);
+        }
+    }
+
+    IpcHandler {
+        target: "recording"
+
+        function toggle(): void {
+            ScreenRecorderService.toggle();
+        }
+
+        function start(): void {
+            ScreenRecorderService.start();
+        }
+
+        function stop(): void {
+            ScreenRecorderService.stop();
         }
     }
 
