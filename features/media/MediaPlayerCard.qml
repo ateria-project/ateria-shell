@@ -269,10 +269,6 @@ Item {
             property string appliedTrackKey: ""
             property string requestedUrl: ""
             property string retriedUrl: ""
-            property real trackChangedAt: 0
-            // Artwork URLs that land just after a track change still belong to
-            // the new track; later rotations are ignored.
-            readonly property real artworkWindowMs: 1500
 
             readonly property bool hasReadyImage: artworkA.status === Image.Ready
                 || artworkB.status === Image.Ready
@@ -335,49 +331,34 @@ Item {
                 image.source = source;
             }
 
-            // The artwork URL and the track key can change independently (and
-            // in either order: some players push a new artUrl first and the
-            // rest of the metadata a moment later). React to both, coalescing
-            // changes from the same metadata update so the image never ends up
-            // stuck on the previous track while the palette already updated.
+            // A change to either the track key or the artwork URL means the
+            // artwork changed. Both are watched because players publish them
+            // in separate metadata updates, in either order; a URL rotation
+            // for the same track simply refreshes identical pixels.
             function sync() {
                 if (!artworkLayer.ready)
                     return;
 
-                const source = String(root.artworkUrl || "");
+                const source = String(url || "");
                 const trackKey = String(root.trackKey || "");
-                const now = Date.now();
                 const trackChanged = trackKey !== artworkLayer.appliedTrackKey;
 
                 if (source.length === 0) {
                     artworkLayer.appliedTrackKey = trackKey;
                     artworkLayer.requestedUrl = "";
-                    if (trackChanged)
-                        artworkLayer.trackChangedAt = now;
                     artworkLayer.setSource("");
                     return;
                 }
 
-                if (trackChanged) {
-                    artworkLayer.appliedTrackKey = trackKey;
-                    artworkLayer.requestedUrl = source;
-                    artworkLayer.retriedUrl = "";
-                    artworkLayer.trackChangedAt = now;
-                    artworkLayer.setSource(source, true);
+                if (!trackChanged && source === artworkLayer.requestedUrl)
                     return;
-                }
 
-                // Pick up artwork that becomes available after the metadata,
-                // or a fresh URL that arrives right after a track change.
-                // Steady-state rotations of the same track's temp-file URL are
-                // ignored so playback does not reload the image.
-                if (source !== artworkLayer.requestedUrl
-                        && (artworkLayer.requestedUrl.length === 0
-                            || now - artworkLayer.trackChangedAt < artworkLayer.artworkWindowMs)) {
-                    artworkLayer.requestedUrl = source;
-                    artworkLayer.retriedUrl = "";
-                    artworkLayer.setSource(source, true);
-                }
+                artworkLayer.appliedTrackKey = trackKey;
+                artworkLayer.requestedUrl = source;
+                artworkLayer.retriedUrl = "";
+                // Reload the cover when the track changed even if the player
+                // reports the same URL, since its file content may be new.
+                artworkLayer.setSource(source, trackChanged);
             }
 
             function scheduleSync() {

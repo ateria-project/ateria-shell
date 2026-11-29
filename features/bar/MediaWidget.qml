@@ -37,10 +37,6 @@ Rectangle {
     property string requestedArtworkUrl: ""
     property bool artworkInitialized: false
     property string artworkTrackKey: ""
-    property real trackChangedAt: 0
-    // Artwork URLs that land just after a track change still belong to the
-    // new track; later rotations are ignored.
-    readonly property real artworkWindowMs: 1500
     property string pendingArtworkRotationKey: ""
     property string rotatedArtworkKey: ""
     property bool initialMarqueeActive: false
@@ -71,22 +67,15 @@ Rectangle {
     function syncArtwork() {
         const trackKey = MprisService.trackKey;
         const source = MprisService.artworkUrl;
-        const now = Date.now();
-        const trackChanged = trackKey !== root.artworkTrackKey;
 
-        if (trackChanged) {
-            root.artworkTrackKey = trackKey;
-            root.trackChangedAt = now;
-            root.updateArtwork(source, true);
+        if (trackKey === root.artworkTrackKey && source === root.requestedArtworkUrl)
             return;
-        }
-        // The artwork may become available after the track metadata, or a
-        // fresh URL may land just after the track changed. Steady-state
-        // rotations of the same track's temp-file URL are ignored.
-        if (source.length > 0 && source !== root.requestedArtworkUrl
-                && (root.requestedArtworkUrl.length === 0
-                    || now - root.trackChangedAt < root.artworkWindowMs))
-            root.updateArtwork(source, true);
+
+        const trackChanged = trackKey !== root.artworkTrackKey;
+        root.artworkTrackKey = trackKey;
+        // Reload the cover when the track changed even if the player reports
+        // the same URL, since its file content may be new.
+        root.updateArtwork(source, trackChanged);
     }
 
     function updateArtwork(source: string, forceReload: bool) {

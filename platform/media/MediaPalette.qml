@@ -29,10 +29,6 @@ Singleton {
     property var colors: root.fallback
     property string artworkKey: ""
     property string extractedUrl: ""
-    property real trackChangedAt: 0
-    // Artwork URLs that land just after a track change still belong to the
-    // new track; later rotations of the same temp-file URL are ignored.
-    readonly property real artworkWindowMs: 1500
     property var pendingCommand: []
 
     function localPath(url: string): string {
@@ -52,8 +48,6 @@ Singleton {
         const trackKey = MprisService.trackKey;
         const url = String(MprisService.artworkUrl || "");
         const path = root.localPath(url);
-        const now = Date.now();
-        const trackChanged = trackKey !== root.artworkKey;
 
         if (trackKey.length === 0) {
             root.artworkKey = "";
@@ -61,25 +55,23 @@ Singleton {
             root.colors = root.fallback;
             return;
         }
-        // Wait for the artwork instead of flashing the fallback palette when
-        // the player publishes the new track before its artwork.
-        if (path.length === 0 && !url.startsWith("http")) {
-            if (trackChanged) {
-                root.artworkKey = trackKey;
-                root.extractedUrl = "";
-            }
-            return;
-        }
-        if (!trackChanged && url === root.extractedUrl)
-            return;
-        // The temp-file URL can rotate while the track stays the same; only
-        // extract once per artwork. Artwork that lands just after a track
-        // change is still the new cover, so allow that.
-        if (!trackChanged && root.extractedUrl.length > 0
-                && now - root.trackChangedAt >= root.artworkWindowMs)
+        // Watch both the track and the artwork URL: players publish them in
+        // separate updates and in either order. A temp-file rotation for the
+        // same track re-extracts the same colors, which is cheap compared to
+        // leaving the card on the wrong palette.
+        if (trackKey === root.artworkKey && url === root.extractedUrl)
             return;
 
         root.artworkKey = trackKey;
+
+        // The new track may not have artwork yet, or the player may report a
+        // URL matugen cannot read (e.g. a data: URL). Keep the current palette
+        // instead of flashing the fallback, and retry when a usable URL lands.
+        if (path.length === 0 && !url.startsWith("http")) {
+            root.extractedUrl = "";
+            return;
+        }
+
         root.extractedUrl = url;
         // Remote artwork has to be fetched before matugen can read it. The
         // temporary file is removed when the process exits.
@@ -130,10 +122,6 @@ Singleton {
         }
 
         function onTrackKeyChanged() {
-            // Players can publish a new track before (or after) its artwork.
-            // Remember when the track changed so a nearby artwork URL update
-            // is treated as the new cover rather than a temp-file rotation.
-            root.trackChangedAt = Date.now();
             root.schedule();
         }
     }
