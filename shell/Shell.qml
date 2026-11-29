@@ -10,11 +10,13 @@ import qs.features.notifications
 import qs.features.quicksettings
 import qs.features.settings
 import qs.features.wallpaper
+import qs.features.weather
 import qs.platform.bluetooth
 import qs.platform.clipboard
 import qs.platform.notifications
 import qs.platform.network
 import qs.platform.settings
+import qs.platform.weather
 import qs.platform.theme
 import qs.platform.workspace
 import qs.shell
@@ -135,6 +137,15 @@ Scope {
     }
 
     DeferredPanelLoader {
+        id: weatherLoader
+        requested: SurfaceController.weatherOpen
+
+        WeatherPanel {
+            open: weatherLoader.presented
+        }
+    }
+
+    DeferredPanelLoader {
         id: notificationPanelLoader
         requested: SurfaceController.notificationPanelOpen
 
@@ -248,6 +259,26 @@ Scope {
 
         function toggle(): void {
             SurfaceController.toggleSettings(root.ipcFallbackScreen);
+        }
+    }
+
+    IpcHandler {
+        target: "weather"
+
+        function open(): void {
+            SurfaceController.openWeather(root.ipcFallbackScreen);
+        }
+
+        function close(): void {
+            SurfaceController.closeWeather();
+        }
+
+        function toggle(): void {
+            SurfaceController.toggleWeather(root.ipcFallbackScreen);
+        }
+
+        function selectDay(index: int): void {
+            WeatherService.selectDay(index);
         }
     }
 

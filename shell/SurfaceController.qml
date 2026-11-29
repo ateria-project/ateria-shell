@@ -13,7 +13,8 @@ Singleton {
         Launcher = 4,
         Clipboard = 5,
         Settings = 6,
-        WallpaperSwitcher = 7
+        WallpaperSwitcher = 7,
+        Weather = 8
     }
 
     property int activeSurface: SurfaceController.None
@@ -27,6 +28,7 @@ Singleton {
     property var clipboardScreen: null
     property var settingsScreen: null
     property var wallpaperSwitcherScreen: null
+    property var weatherScreen: null
     readonly property bool quickSettingsOpen: root.activeSurface === SurfaceController.QuickSettings
     readonly property bool calendarOpen: root.activeSurface === SurfaceController.Calendar
     readonly property bool notificationPanelOpen: root.activeSurface === SurfaceController.NotificationPanel
@@ -34,6 +36,7 @@ Singleton {
     readonly property bool clipboardOpen: root.activeSurface === SurfaceController.Clipboard
     readonly property bool settingsOpen: root.activeSurface === SurfaceController.Settings
     readonly property bool wallpaperSwitcherOpen: root.activeSurface === SurfaceController.WallpaperSwitcher
+    readonly property bool weatherOpen: root.activeSurface === SurfaceController.Weather
 
     function preferredScreen(outputName: string): var {
         const screens = Quickshell.screens;
@@ -64,6 +67,9 @@ Singleton {
             break;
         case SurfaceController.WallpaperSwitcher:
             root.wallpaperSwitcherScreen = requestedScreen;
+            break;
+        case SurfaceController.Weather:
+            root.weatherScreen = requestedScreen;
             break;
         }
         root.activeScreen = requestedScreen;
@@ -165,6 +171,19 @@ Singleton {
 
     function closeWallpaperSwitcher() {
         if (root.wallpaperSwitcherOpen)
+            root.closeSurface();
+    }
+
+    function toggleWeather(screen) {
+        root.toggleSurface(SurfaceController.Weather, screen);
+    }
+
+    function openWeather(screen) {
+        root.openSurface(SurfaceController.Weather, screen);
+    }
+
+    function closeWeather() {
+        if (root.weatherOpen)
             root.closeSurface();
     }
 }

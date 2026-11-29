@@ -8,7 +8,7 @@ QtObject {
     property string selectedNamespace: ""
 
     readonly property var categories: {
-        const preferredOrder = ["wallpaper", "typography", "bar", "media", "launcher"];
+        const preferredOrder = ["wallpaper", "typography", "bar", "media", "weather", "launcher"];
         const names = Object.keys(SettingsService.schema);
         names.sort((left, right) => {
             const leftIndex = preferredOrder.indexOf(left);
@@ -35,6 +35,8 @@ QtObject {
             return { namespaceName, title: qsTr("Bar & workspaces"), description: qsTr("Workspaces, windows, taskbar"), icon: "dock_to_bottom", tone: "primary", group: "shell" };
         case "media":
             return { namespaceName, title: qsTr("Media"), description: qsTr("Players, filters, visibility"), icon: "volume_up", tone: "secondary", group: "shell" };
+        case "weather":
+            return { namespaceName, title: qsTr("Weather"), description: qsTr("Forecast, location, units"), icon: "partly_cloudy_day", tone: "tertiary", group: "shell" };
         case "launcher":
             return { namespaceName, title: qsTr("Apps"), description: qsTr("Launcher search and history"), icon: "apps", tone: "tertiary", group: "shell" };
         default:

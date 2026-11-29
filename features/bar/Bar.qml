@@ -111,6 +111,14 @@ PanelWindow {
         showBackgroundPill: BarSettings.showClockBackground
     }
 
+    WeatherWidget {
+        id: weatherWidget
+        anchors.left: clockWidget.right
+        anchors.leftMargin: Metrics.spacingSm
+        anchors.verticalCenter: parent.verticalCenter
+        screen: window.screen
+    }
+
     Row {
         spacing: Metrics.spacingXs
 
