@@ -49,6 +49,11 @@ Singleton {
     readonly property bool canSeek: root.available && root.activePlayer.canSeek
     readonly property real position: root.available ? Number(root.activePlayer.position ?? 0) : 0
     readonly property real length: root.available ? Number(root.activePlayer.length ?? 0) : 0
+    // Quickshell does not emit MPRIS position every second, so a recreated
+    // card cannot initialize from `position` alone. Keep a local clock while
+    // playing and correct it whenever the player reports an actual position.
+    property real smoothPosition: 0
+    property real smoothPositionTimestamp: 0
     readonly property string identity: root.available ? String(root.activePlayer.identity ?? "").trim() : ""
     readonly property string desktopEntry: root.available ? String(root.activePlayer.desktopEntry ?? "").trim() : ""
     // Quickshell stores desktop-entry ids without the ".desktop" suffix;
@@ -219,6 +224,38 @@ Singleton {
         return score;
     }
 
+    onPositionChanged: {
+        root.smoothPosition = root.position;
+        root.smoothPositionTimestamp = Date.now();
+    }
+    onIsPlayingChanged: {
+        // Resuming after a pause should continue from the player's current
+        // position rather than from the clock's last paused tick.
+        if (root.isPlaying)
+            root.smoothPosition = root.length > 0 ? Math.min(root.position, root.length) : root.position;
+        root.smoothPositionTimestamp = Date.now();
+    }
+    onActivePlayerChanged: {
+        root.smoothPosition = root.position;
+        root.smoothPositionTimestamp = Date.now();
+    }
+    onLengthChanged: {
+        if (root.length > 0)
+            root.smoothPosition = Math.min(root.smoothPosition, root.length);
+    }
+    onAvailableChanged: {
+        root.smoothPosition = root.position;
+        root.smoothPositionTimestamp = Date.now();
+    }
+    onDisplayTextChanged: {
+        root.smoothPosition = root.position;
+        root.smoothPositionTimestamp = Date.now();
+    }
+    Component.onCompleted: {
+        root.smoothPosition = root.position;
+        root.smoothPositionTimestamp = Date.now();
+    }
+
     function togglePlayback(): bool {
         const player = root.activePlayer;
         if (player === null)
@@ -263,7 +300,25 @@ Singleton {
         if (player === null || !player.canSeek || !Number.isFinite(seconds))
             return false;
 
-        player.position = Math.max(0, Math.min(seconds, root.length > 0 ? root.length : seconds));
+        const target = Math.max(0, Math.min(seconds, root.length > 0 ? root.length : seconds));
+        player.position = target;
+        root.smoothPosition = target;
+        root.smoothPositionTimestamp = Date.now();
         return true;
+    }
+
+    Timer {
+        interval: 1000
+        repeat: true
+        running: root.available && root.isPlaying
+        onTriggered: {
+            const now = Date.now();
+            const elapsed = root.smoothPositionTimestamp > 0
+                ? Math.max(0, now - root.smoothPositionTimestamp) / 1000
+                : interval / 1000;
+            root.smoothPositionTimestamp = now;
+            const next = root.smoothPosition + elapsed;
+            root.smoothPosition = root.length > 0 ? Math.min(root.length, next) : next;
+        }
     }
 }

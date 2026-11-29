@@ -224,7 +224,7 @@ TransientPanelWindow {
                 canGoNext: MprisService.canGoNext
                 canGoPrevious: MprisService.canGoPrevious
                 canSeek: MprisService.canSeek
-                position: MprisService.position
+                position: MprisService.smoothPosition
                 duration: MprisService.length
                 onPlayPauseRequested: MprisService.togglePlayback()
                 onNextRequested: MprisService.nextTrack()
