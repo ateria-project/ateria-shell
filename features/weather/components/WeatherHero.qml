@@ -194,6 +194,7 @@ ClippingRectangle {
                     sourceSize.width: 96
                     sourceSize.height: 96
                     fillMode: Image.PreserveAspectFit
+                    cache: false
                     smooth: true
                 }
 

@@ -25,9 +25,9 @@ else
     export QML_IMPORT_PATH="$native_qml_path"
 fi
 
-# Shared runtime tuning (jemalloc, VAAPI, EGL vendor selection). The managed
-# Niri config sources the same file, so manual launches and the login startup
-# path cannot drift apart.
+# Shared runtime tuning (jemalloc, VAAPI, and EGL vendor selection). The
+# managed Niri config sources the same file, so manual launches and the login
+# startup path cannot drift apart.
 ateria_env_file="$source_root/configs/niri/ateria/ateria-env.sh"
 if [ -r "$ateria_env_file" ]; then
     . "$ateria_env_file"

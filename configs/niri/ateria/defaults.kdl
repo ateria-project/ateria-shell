@@ -4,9 +4,9 @@
 
 // Portable defaults for the Ateria desktop.
 
-// Shared runtime tuning: bounded jemalloc arenas, the low-power VAAPI path, and
-// the EGL vendor for the compositor's GPU. The script leaves the system default
-// in place when it cannot identify a matching GPU or GLVND driver.
+// Shared runtime tuning: bounded jemalloc, the low-power VAAPI path, and the
+// EGL vendor for the compositor's GPU. The script leaves the system default in
+// place when it cannot identify a matching GPU or GLVND driver.
 spawn-at-startup "sh" "-c" "f=\"${XDG_CONFIG_HOME:-$HOME/.config}/niri/ateria/ateria-env.sh\"; if [ -r \"$f\" ]; then . \"$f\"; fi; exec qs"
 
 input {

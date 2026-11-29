@@ -84,8 +84,8 @@ check "AMD marks the restriction as applied" \
     "$(get_var "$out" ATERIA_EGL_VENDOR_APPLIED)" "1"
 check "AMD enables VAAPI" \
     "$(get_var "$out" QT_FFMPEG_DECODING_HW_DEVICE_TYPES)" "vaapi"
-check "jemalloc arena limit is applied" \
-    "$(get_var "$out" MALLOC_CONF | cut -d, -f1)" "narenas:2"
+check "a single jemalloc arena is selected" \
+    "$(get_var "$out" MALLOC_CONF | cut -d, -f1)" "narenas:1"
 check "jemalloc restriction is marked as applied" \
     "$(get_var "$out" ATERIA_MALLOC_CONF_APPLIED)" "1"
 

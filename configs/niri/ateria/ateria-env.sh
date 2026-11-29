@@ -3,13 +3,12 @@
 # tools/ateria-shell. This file is sourced by a POSIX shell and must not exec
 # anything or depend on the caller's working directory.
 
-# Quickshell is linked against jemalloc. Its default per-thread arenas retain a
-# surprising amount of freed memory over a long-lived session, and the shell
-# creates hundreds of short-lived QML objects whenever a panel opens or closes.
-# Two arenas plus prompt decay keeps RSS substantially lower without affecting
-# the shell's modest allocation rate. Respect an explicit user setting.
+# Quickshell is linked against jemalloc, whose default per-thread arenas retain
+# a surprising amount of freed memory in a long-lived QML session. A single
+# arena with prompt decay measurably lowers RSS for this workload; two arenas
+# retained tens of megabytes more. Respect an explicit user setting.
 if [ -z "${MALLOC_CONF:-}" ]; then
-    export MALLOC_CONF="narenas:2,background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:1000"
+    export MALLOC_CONF="narenas:1,background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:1000"
     # Consumed by the launcher so this shell-specific tuning is not inherited by
     # unrelated applications that happen to use jemalloc.
     export ATERIA_MALLOC_CONF_APPLIED=1

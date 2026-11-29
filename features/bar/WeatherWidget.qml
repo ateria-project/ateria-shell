@@ -47,6 +47,10 @@ Item {
             sourceSize.width: 40
             sourceSize.height: 40
             fillMode: Image.PreserveAspectFit
+            // The condition icon changes as the forecast updates and Qt's SVG
+            // cache keeps a surprisingly large raster per entry. The bar icon
+            // is tiny, so decode on demand instead of retaining it.
+            cache: false
             smooth: true
         }
 

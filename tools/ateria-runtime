@@ -1,0 +1,106 @@
+#!/bin/sh
+# Runtime-environment helper for Ateria Shell.
+#
+# Quickshell reads the EGL vendor list and MALLOC_CONF when the process starts.
+# The managed launcher (tools/ateria-shell) and the Niri startup command source
+# configs/niri/ateria/ateria-env.sh before starting Quickshell. A direct `qs`
+# launch does not, so the shell would initialize every installed GPU vendor and
+# use jemalloc's default arena set.
+#
+#   check    Exit 0 if the current environment is fine, or 10 if the shell
+#            should re-exec through `relaunch`.
+#   relaunch Start a tuned instance of this shell.
+#
+# The exit status is intentionally not 1 so callers can distinguish "relaunch
+# needed" from an actual helper failure.
+set -eu
+
+RELAUNCH_EXIT_STATUS=10
+
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+env_script="$root/configs/niri/ateria/ateria-env.sh"
+config_home=${XDG_CONFIG_HOME:-"$HOME/.config"}
+
+if [ ! -r "$env_script" ]; then
+    env_script="$config_home/niri/ateria/ateria-env.sh"
+fi
+
+vendor_dirs=${ATERIA_EGL_VENDOR_DIRS:-/usr/share/glvnd/egl_vendor.d:/usr/local/share/glvnd/egl_vendor.d:/etc/glvnd/egl_vendor.d:/run/opengl-driver/share/glvnd/egl_vendor.d}
+
+count_egl_vendors() {
+    count=0
+    for dir in $(printf '%s\n' "$vendor_dirs" | tr ':' ' '); do
+        if [ ! -d "$dir" ]; then
+            continue
+        fi
+        for file in "$dir"/*.json; do
+            if [ -e "$file" ]; then
+                count=$((count + 1))
+            fi
+        done
+    done
+    printf '%s\n' "$count"
+}
+
+needs_relaunch() {
+    if [ "${ATERIA_RUNTIME_TUNED:-}" = 1 ]; then
+        return 1
+    fi
+    if [ "${ATERIA_EGL_VENDOR:-auto}" = none ]; then
+        return 1
+    fi
+    if [ ! -r "$env_script" ]; then
+        return 1
+    fi
+
+    # Respect environments that are already tuned or were supplied deliberately.
+    if [ -n "${__EGL_VENDOR_LIBRARY_FILENAMES:-}${__EGL_VENDOR_LIBRARY_DIRS:-}" ] \
+            && [ -n "${MALLOC_CONF:-}" ]; then
+        return 1
+    fi
+
+    # Only multi-vendor GLVND setups pay for loading unused EGL drivers.
+    if [ "$(count_egl_vendors)" -le 1 ]; then
+        return 1
+    fi
+
+    # Do not restart unless the shared script can actually select a vendor.
+    (
+        . "$env_script" >/dev/null 2>&1
+        [ -n "${__EGL_VENDOR_LIBRARY_FILENAMES:-}" ]
+    )
+}
+
+relaunch_shell() {
+    # Give the old process time to release its instance lock and surfaces.
+    sleep 0.25
+    . "$env_script"
+    export ATERIA_RUNTIME_TUNED=1
+
+    if [ -x "$root/tools/ateria-shell" ]; then
+        exec "$root/tools/ateria-shell"
+    fi
+
+    default_config="$config_home/quickshell/default"
+    if [ -d "$default_config" ] \
+            && [ "$(CDPATH= cd -- "$default_config" && pwd -P)" = "$root" ]; then
+        exec quickshell --config default
+    fi
+    exec quickshell --path "$root"
+}
+
+case "${1:-check}" in
+    check)
+        if needs_relaunch; then
+            exit "$RELAUNCH_EXIT_STATUS"
+        fi
+        exit 0
+        ;;
+    relaunch)
+        relaunch_shell
+        ;;
+    *)
+        printf 'usage: %s {check|relaunch}\n' "$0" >&2
+        exit 2
+        ;;
+esac
