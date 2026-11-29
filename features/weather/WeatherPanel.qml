@@ -88,7 +88,10 @@ TransientPanelWindow {
             }
 
             WeatherHero {
+                id: weatherHero
+
                 Layout.fillWidth: true
+                active: root.open || root.visible
             }
 
             Item {

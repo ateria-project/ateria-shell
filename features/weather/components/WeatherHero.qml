@@ -9,11 +9,13 @@ import qs.theme
 ClippingRectangle {
     id: root
 
+    property bool active: true
+
     readonly property bool lightScene: WeatherService.displayIsDay
     readonly property color textColor: root.lightScene ? "#1d2940" : "#f4f6fa"
     readonly property color precipitationColor: "#4285f4"
     readonly property real sceneHeight: root.width * 211 / 1280
-    readonly property string artworkSource: WeatherService.displayFrogImage
+    readonly property string artworkSource: root.active ? WeatherService.displayFrogImage : ""
     readonly property int artworkDay: WeatherService.selectedDay
 
     implicitHeight: contentLayout.implicitHeight + root.sceneHeight + Metrics.spacingLg
@@ -65,11 +67,11 @@ ClippingRectangle {
         id: skySource
 
         anchors.fill: parent
-        source: WeatherService.displayFrogImage
+        source: root.artworkSource
         sourceClipRect: Qt.rect(0, 16, 1280, 60)
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
-        cache: true
+        cache: false
         smooth: true
     }
 
@@ -96,10 +98,12 @@ ClippingRectangle {
 
         Image {
             anchors.fill: parent
-            source: WeatherService.displayFrogImage
+            source: root.artworkSource
+            sourceSize.width: Math.max(1, Math.ceil(root.width))
+            sourceSize.height: Math.max(1, Math.ceil(root.sceneHeight))
             fillMode: Image.Stretch
             asynchronous: true
-            cache: true
+            cache: false
             smooth: true
         }
     }
@@ -122,7 +126,7 @@ ClippingRectangle {
         anchors.fill: sceneSource
         sourceItem: sceneSource
         hideSource: true
-        live: true
+        live: root.active
         smooth: true
     }
 
@@ -132,7 +136,7 @@ ClippingRectangle {
         anchors.fill: sceneMask
         sourceItem: sceneMask
         hideSource: true
-        live: true
+        live: root.active
         smooth: true
     }
 
