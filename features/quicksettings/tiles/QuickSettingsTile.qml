@@ -14,6 +14,7 @@ AbstractButton {
     required property string subtitle
 
     property bool showDetails: false
+    property bool tabularSubtitle: false
 
     focusPolicy: Qt.StrongFocus
     hoverEnabled: true
@@ -90,6 +91,7 @@ AbstractButton {
                 text: root.subtitle
                 color: root.active ? Theme.scheme.onPrimary : Theme.scheme.onSurfaceVariant
                 opacity: root.active ? 0.82 : 1
+                font.features: root.tabularSubtitle ? ({ "tnum": 1 }) : ({})
                 font.pixelSize: 12
                 elide: Text.ElideRight
             }

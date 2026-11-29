@@ -75,6 +75,7 @@ M3Panel {
                     return "Ready";
                 }
                 showDetails: false
+                tabularSubtitle: true
                 Layout.fillWidth: true
                 onClicked: {
                     if (ScreenRecorderService.recording) {

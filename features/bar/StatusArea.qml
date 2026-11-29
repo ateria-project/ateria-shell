@@ -131,6 +131,9 @@ AbstractButton {
             visible: root.recording
             text: ScreenRecorderService.elapsedText
             color: Theme.scheme.error
+            // Tabular figures keep the timer from nudging the bar as the
+            // seconds change.
+            font.features: ({ "tnum": 1 })
             font.pixelSize: 12
             font.weight: Font.Medium
         }
