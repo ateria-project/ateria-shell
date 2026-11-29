@@ -9,7 +9,7 @@ QtObject {
     property string selectedNamespace: ""
 
     readonly property var categories: {
-        const preferredOrder = ["wallpaper", "appearance", "typography", "bar", "session", "media", "weather", "launcher"];
+        const preferredOrder = ["wallpaper", "appearance", "typography", "bar", "session", "media", "screenrecording", "weather", "launcher"];
         // The example category only exists for development. Keep its stored
         // values registered but out of the normal Settings navigation.
         const names = Object.keys(SettingsService.schema).filter(name => name !== "example" || AppearanceSettings.showExampleFeature);
@@ -42,6 +42,8 @@ QtObject {
             return { namespaceName, title: qsTr("Idle & lock"), description: qsTr("Display timeouts, lock, suspend"), icon: "bedtime", tone: "secondary", group: "shell" };
         case "media":
             return { namespaceName, title: qsTr("Media"), description: qsTr("Players, filters, visibility"), icon: "volume_up", tone: "secondary", group: "shell" };
+        case "screenrecording":
+            return { namespaceName, title: qsTr("Screen recording"), description: qsTr("Recording alerts"), icon: "screen_record", tone: "tertiary", group: "shell" };
         case "weather":
             return { namespaceName, title: qsTr("Weather"), description: qsTr("Forecast, location, units"), icon: "partly_cloudy_day", tone: "tertiary", group: "shell" };
         case "launcher":

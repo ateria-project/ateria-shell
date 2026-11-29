@@ -22,6 +22,7 @@ QtObject {
 
     property bool starting: false
     property bool stopping: false
+    property bool forcedStop: false
     property string lastError: ""
     property string outputPath: ""
     property string requestedScreen: ""
@@ -36,6 +37,19 @@ QtObject {
         const paddedMinutes = minutes < 10 ? "0" + minutes : String(minutes);
         const paddedSeconds = remainder < 10 ? "0" + remainder : String(remainder);
         return hours > 0 ? String(hours) + ":" + paddedMinutes + ":" + paddedSeconds : paddedMinutes + ":" + paddedSeconds;
+    }
+
+    function notify(title, body, urgency): void {
+        const args = ["notify-send", "-e", "-a", "Ateria", "-t", urgency === "critical" ? "8000" : "3000"];
+        if (urgency.length > 0)
+            args.push("-u", urgency);
+        args.push(title, body);
+        Quickshell.execDetached(args);
+    }
+
+    function outputFileName(): string {
+        const separator = root.outputPath.lastIndexOf("/");
+        return separator >= 0 ? root.outputPath.slice(separator + 1) : root.outputPath;
     }
 
     function toggle(screenName): void {
@@ -53,6 +67,7 @@ QtObject {
 
         root.lastError = "";
         root.outputPath = "";
+        root.forcedStop = false;
         root.requestedScreen = String(screenName ?? "").trim();
         root.starting = true;
         startWatchdog.restart();
@@ -76,6 +91,7 @@ QtObject {
         startWatchdog.stop();
         stopWatchdog.stop();
         forceKillWatchdog.stop();
+        root.notify("Screen recording failed", root.lastError, "critical");
     }
 
     property Process prepareProcess: Process {
@@ -123,21 +139,38 @@ QtObject {
             startWatchdog.stop();
             root.startedAt = Date.now();
             root.elapsedSeconds = 0;
+            if (ScreenRecorderSettings.notifyOnStart)
+                root.notify("Screen recording started", "", "");
         }
 
         onExited: (exitCode, exitStatus) => {
             const wasStopping = root.stopping;
+            const wasForced = root.forcedStop;
             root.starting = false;
             root.stopping = false;
+            root.forcedStop = false;
             root.startedAt = 0;
             startWatchdog.stop();
             stopWatchdog.stop();
             forceKillWatchdog.stop();
 
-            if (!wasStopping && exitCode !== 0)
+            if (wasStopping) {
+                if (exitCode === 0 && !wasForced)
+                    root.notify("Screen recording saved", "Saved to " + root.outputPath, "");
+                else
+                    root.notify("Screen recording stopped", "The file may be incomplete: " + root.outputPath, "critical");
+                return;
+            }
+
+            if (exitCode !== 0) {
                 root.lastError = recorderError.text.length > 0
                     ? recorderError.text
                     : "Screen recorder exited with code " + exitCode;
+                root.notify("Screen recording failed", root.lastError, "critical");
+                return;
+            }
+
+            root.notify("Screen recording stopped", "The recorder exited on its own: " + root.outputFileName(), "");
         }
 
     }
@@ -169,6 +202,7 @@ QtObject {
         repeat: false
         onTriggered: {
             if (recorderProcess.running) {
+                root.forcedStop = true;
                 recorderProcess.signal(15);
                 forceKillWatchdog.restart();
             }

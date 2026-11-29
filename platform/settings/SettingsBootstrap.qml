@@ -6,6 +6,7 @@ import qs.features.launcher
 import qs.features.wallpaper
 import qs.platform.media
 import qs.platform.notifications
+import qs.platform.screenrecording
 import qs.platform.session
 import qs.platform.settings
 import qs.platform.theme
@@ -34,6 +35,7 @@ QtObject {
         registrationSucceeded = SettingsService.registerSchema("typography", TypographySettings.schema) && registrationSucceeded;
         registrationSucceeded = SettingsService.registerSchema("weather", WeatherSettings.schema) && registrationSucceeded;
         registrationSucceeded = SettingsService.registerSchema("session", SessionSettings.schema) && registrationSucceeded;
+        registrationSucceeded = SettingsService.registerSchema("screenrecording", ScreenRecorderSettings.schema) && registrationSucceeded;
 
         if (!registrationSucceeded) {
             console.error("SettingsBootstrap: schema registration failed");
