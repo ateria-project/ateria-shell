@@ -139,6 +139,7 @@ Item {
     // the wave and the thumb glide instead of jumping once per second.
     property bool scrubbing: false
     property real shownPosition: 0
+    readonly property bool windowVisible: !Window.window || Window.window.visible
 
     readonly property real trackWidth: root.trackRight - root.trackLeft
     readonly property real progressFraction: root.duration > 0
@@ -166,6 +167,7 @@ Item {
     onPlayingChanged: {
         playbackReconcile.stop();
         root.displayPlaying = root.playing;
+        root.syncPosition();
     }
 
     function togglePlayback(): void {
@@ -189,22 +191,44 @@ Item {
         root.shownPosition = fraction * root.duration;
     }
 
-    onPositionChanged: {
-        if (!root.scrubbing)
-            root.shownPosition = root.position;
+    function syncPosition(): void {
+        if (root.scrubbing)
+            return;
+
+        const position = Math.max(0, Number(root.position) || 0);
+        root.shownPosition = root.duration > 0 ? Math.min(position, root.duration) : position;
     }
+
+    // The local interpolation stops while the panel is hidden. On reopen the
+    // card must jump to the current player position instead of resuming from
+    // the position it froze at.
+    onPositionChanged: root.syncPosition()
     onDurationChanged: {
-        if (!root.scrubbing)
-            root.shownPosition = Math.min(root.shownPosition, root.duration);
+        if (root.scrubbing)
+            return;
+
+        if (root.duration <= 0)
+            root.shownPosition = 0;
+        else
+            root.syncPosition();
     }
-    Component.onCompleted: root.shownPosition = root.position
+    onAnimationActiveChanged: {
+        if (root.animationActive)
+            root.syncPosition();
+    }
+    onWindowVisibleChanged: {
+        if (root.windowVisible)
+            root.syncPosition();
+    }
+    Component.onCompleted: root.syncPosition()
 
     Timer {
         interval: 250
         repeat: true
         // No point interpolating under a hidden panel; the next MPRIS tick
         // re-syncs the position when the card becomes visible again.
-        running: root.animationActive && root.playing && root.duration > 0 && !root.scrubbing
+        running: root.animationActive && root.windowVisible && root.playing
+            && root.duration > 0 && !root.scrubbing
         onTriggered: root.shownPosition = Math.min(root.duration, root.shownPosition + interval / 1000)
     }
 
