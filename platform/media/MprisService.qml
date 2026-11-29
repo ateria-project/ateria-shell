@@ -2,12 +2,14 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Services.Mpris
+import "MprisFilter.js" as MprisFilter
 
 Singleton {
     id: root
 
     readonly property var preferredMusicApplications: MediaSettings.preferredMusicApplications
     readonly property var browserApplications: MediaSettings.browserApplications
+    readonly property var browserMusicSites: MediaSettings.browserMusicSites
     readonly property var configuredApplications: MediaSettings.applications.map(value => root.normalizedApplicationName(value)).filter(value => value.length > 0)
     readonly property var players: Mpris.players.values
     readonly property bool hasNonProxyPlayer: root.players.some(player => !root.playerIsProxy(player))
@@ -165,6 +167,29 @@ Singleton {
         return root.matchesHint(root.playerKey(player), root.browserApplications);
     }
 
+    function playerIsExplicitlyListed(player): bool {
+        const applicationNames = root.playerApplicationNames(player);
+        return root.configuredApplications.some(name => applicationNames.indexOf(name) !== -1);
+    }
+
+    function playerLooksLikeMusic(player): bool {
+        if (player === null || player === undefined)
+            return false;
+
+        return MprisFilter.looksLikeMusic(player.metadata, root.browserMusicSites);
+    }
+
+    function browserMediaIsAllowed(player): bool {
+        switch (MediaSettings.browserMediaFilter) {
+        case MediaSettings.browserAllMedia:
+            return true;
+        case MediaSettings.browserNoMedia:
+            return false;
+        default:
+            return root.playerLooksLikeMusic(player);
+        }
+    }
+
     // playerctld mirrors whichever player it last saw. Selecting it can pair
     // a stale identity with another app's metadata, which bypasses the app
     // filter and pins the wrong icon.
@@ -183,16 +208,23 @@ Singleton {
         if (root.playerIsProxy(player) && root.hasNonProxyPlayer)
             return false;
 
+        // Browsers register one MPRIS player for every tab, so the app filter
+        // alone cannot tell YouTube Music from a YouTube video. Apply the
+        // browser content filter instead. A browser listed under "All except
+        // listed apps" is an explicit exclusion and stays blocked.
+        if (root.playerIsBrowser(player)) {
+            if (MediaSettings.applicationFilterMode === MediaSettings.showAllExceptListed
+                    && root.playerIsExplicitlyListed(player))
+                return false;
+
+            return root.browserMediaIsAllowed(player);
+        }
+
         return root.applicationIsAllowed(player);
     }
 
     function matchesHint(value: string, hints): bool {
-        for (const hint of hints) {
-            if (value.includes(hint))
-                return true;
-        }
-
-        return false;
+        return MprisFilter.matchesHint(value, hints);
     }
 
     function playerKindScore(player): int {

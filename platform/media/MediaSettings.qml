@@ -10,6 +10,10 @@ QtObject {
     readonly property string showOnlyListed: "only-listed"
     readonly property string showAllExceptListed: "all-except-listed"
 
+    readonly property string browserMusicOnly: "music-only"
+    readonly property string browserAllMedia: "all"
+    readonly property string browserNoMedia: "none"
+
     readonly property var defaultPreferredMusicApplications: [
         "spotify",
         "ncspot",
@@ -58,6 +62,27 @@ QtObject {
         "floorp"
     ]
 
+    // Browser media sessions do not report which site is playing, so these
+    // host hints are used when a browser exposes the page URL. Chromium and
+    // its forks (including Helium) do not expose it, so music sessions are
+    // also detected from their album metadata.
+    readonly property var defaultBrowserMusicSites: [
+        "music.youtube.com",
+        "open.spotify.com",
+        "soundcloud.com",
+        "bandcamp.com",
+        "tidal.com",
+        "deezer.com",
+        "music.apple.com",
+        "pandora.com",
+        "iheart.com",
+        "mixcloud.com",
+        "audiomack.com",
+        "radio.garden",
+        "somafm.com",
+        "di.fm"
+    ]
+
     readonly property var schema: ({
             "applicationFilterMode": {
                 type: "enum",
@@ -80,6 +105,30 @@ QtObject {
                 description: qsTr("App names or desktop entry IDs used by the app filter above."),
                 group: "source filters",
                 order: 20
+            },
+
+            "browserMediaFilter": {
+                type: "enum",
+                defaultValue: root.browserMusicOnly,
+                options: [
+                    { id: root.browserMusicOnly, label: qsTr("Music only") },
+                    { id: root.browserAllMedia, label: qsTr("All browser media") },
+                    { id: root.browserNoMedia, label: qsTr("No browser media") }
+                ],
+                label: qsTr("Browser media"),
+                description: qsTr("Choose what media from browsers may appear. Music only hides regular videos and social posts while keeping music sites like YouTube Music and Spotify."),
+                group: "source filters",
+                order: 30
+            },
+
+            "browserMusicSites": {
+                type: "list",
+                items: { type: "string" },
+                defaultValue: root.defaultBrowserMusicSites,
+                label: qsTr("Music sites"),
+                description: qsTr("URL fragments treated as music when a browser reports the page URL. Chromium browsers do not report it, so their album metadata is used instead."),
+                group: "source filters",
+                order: 40
             },
 
             "preferredMusicApplications": {
@@ -124,6 +173,8 @@ QtObject {
     readonly property var applications: SettingsService.value("media", "applications") || []
     readonly property var preferredMusicApplications: SettingsService.value("media", "preferredMusicApplications") || root.defaultPreferredMusicApplications
     readonly property var browserApplications: SettingsService.value("media", "browserApplications") || root.defaultBrowserApplications
+    readonly property string browserMediaFilter: SettingsService.value("media", "browserMediaFilter") || root.browserMusicOnly
+    readonly property var browserMusicSites: SettingsService.value("media", "browserMusicSites") || root.defaultBrowserMusicSites
     readonly property bool hideWhenInactive: SettingsService.value("media", "hideWhenInactive") ?? false
     readonly property int inactiveTimeout: SettingsService.value("media", "inactiveTimeout") ?? 10
 
@@ -141,6 +192,14 @@ QtObject {
 
     function setBrowserApplications(value): bool {
         return SettingsService.setValue("media", "browserApplications", value);
+    }
+
+    function setBrowserMediaFilter(value): bool {
+        return SettingsService.setValue("media", "browserMediaFilter", value);
+    }
+
+    function setBrowserMusicSites(value): bool {
+        return SettingsService.setValue("media", "browserMusicSites", value);
     }
 
     function setHideWhenInactive(value): bool {
