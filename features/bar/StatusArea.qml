@@ -107,7 +107,7 @@ AbstractButton {
             color: Theme.scheme.error
 
             SequentialAnimation on opacity {
-                running: root.recording && recordIcon.visible
+                running: root.recording && recordIcon.visible && !Motion.reducedMotion
                 loops: Animation.Infinite
 
                 NumberAnimation {
@@ -136,7 +136,18 @@ AbstractButton {
         }
     }
 
+    Connections {
+        target: Motion
+
+        function onReducedMotionChanged() {
+            if (Motion.reducedMotion)
+                recordIcon.opacity = 1;
+        }
+    }
+
     Behavior on scale {
+        enabled: !Motion.reducedMotion
+
         SpringAnimation {
             spring: Motion.fastSpatialSpring
             damping: Motion.fastSpatialDamping

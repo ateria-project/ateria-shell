@@ -55,6 +55,7 @@ Rectangle {
             color: activeIndicator.urgent ? Theme.scheme.errorContainer : root.useAppIcons ? Theme.scheme.surfaceContainerHighest : Theme.scheme.secondaryContainer
 
             Behavior on color {
+                enabled: !Motion.reducedMotion
                 ColorAnimation { duration: Motion.durationShort }
             }
         }
@@ -69,7 +70,7 @@ Rectangle {
                 property: "opacity"
                 from: 0
                 to: 1
-                duration: 140
+                duration: Motion.scaledDuration(140)
                 easing.type: Motion.easingStandardDecelerate
                 easing.bezierCurve: Motion.standardDecelerateCurve
             }

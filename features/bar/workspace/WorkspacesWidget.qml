@@ -65,6 +65,7 @@ Rectangle {
                     opacity: occupiedCell.occupied ? 1 : 0
 
                     Behavior on x {
+                        enabled: !Motion.reducedMotion
                         NumberAnimation {
                             duration: Motion.durationMedium
                             easing.type: Motion.easingEmphasizedDecelerate
@@ -72,6 +73,7 @@ Rectangle {
                         }
                     }
                     Behavior on width {
+                        enabled: !Motion.reducedMotion
                         NumberAnimation {
                             duration: Motion.durationMedium
                             easing.type: Motion.easingEmphasized
@@ -79,9 +81,11 @@ Rectangle {
                         }
                     }
                     Behavior on opacity {
-                        NumberAnimation { duration: 140 }
+                        enabled: !Motion.reducedMotion
+                        NumberAnimation { duration: Motion.scaledDuration(140) }
                     }
                     Behavior on color {
+                        enabled: !Motion.reducedMotion
                         ColorAnimation { duration: Motion.durationMedium }
                     }
                 }
@@ -108,6 +112,7 @@ Rectangle {
             color: activeIndicator.urgent ? Theme.scheme.error : Theme.scheme.primary
 
             Behavior on color {
+                enabled: !Motion.reducedMotion
                 ColorAnimation { duration: Motion.durationShort }
             }
         }
@@ -163,13 +168,15 @@ Rectangle {
                         font.weight: Font.Medium
 
                         Behavior on opacity {
+                            enabled: !Motion.reducedMotion
                             NumberAnimation {
-                                duration: 140
+                                duration: Motion.scaledDuration(140)
                                 easing.type: Motion.easingStandard
                                 easing.bezierCurve: Motion.standardCurve
                             }
                         }
                         Behavior on scale {
+                            enabled: !Motion.reducedMotion
                             NumberAnimation {
                                 duration: Motion.durationMedium
                                 easing.type: Motion.easingEmphasizedDecelerate
@@ -177,7 +184,8 @@ Rectangle {
                             }
                         }
                         Behavior on color {
-                            ColorAnimation { duration: 140 }
+                            enabled: !Motion.reducedMotion
+                            ColorAnimation { duration: Motion.scaledDuration(140) }
                         }
                     }
 
@@ -194,14 +202,17 @@ Rectangle {
                         scale: !control.active && !root.showWorkspaceNumbers ? 1 : 0.55
 
                         Behavior on color {
+                            enabled: !Motion.reducedMotion
                             ColorAnimation {
                                 duration: Motion.durationShort
                             }
                         }
                         Behavior on opacity {
-                            NumberAnimation { duration: 140 }
+                            enabled: !Motion.reducedMotion
+                            NumberAnimation { duration: Motion.scaledDuration(140) }
                         }
                         Behavior on scale {
+                            enabled: !Motion.reducedMotion
                             NumberAnimation {
                                 duration: Motion.durationMedium
                                 easing.type: Motion.easingEmphasizedDecelerate
@@ -212,6 +223,7 @@ Rectangle {
                 }
 
                 Behavior on scale {
+                    enabled: !Motion.reducedMotion
                     NumberAnimation {
                         duration: Motion.durationShort
                         easing.type: Motion.easingStandard
@@ -223,6 +235,7 @@ Rectangle {
     }
 
     Behavior on color {
+        enabled: !Motion.reducedMotion
         ColorAnimation {
             duration: Motion.durationMedium
         }

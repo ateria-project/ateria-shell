@@ -70,7 +70,7 @@ Item {
 
                     Behavior on color {
                         ColorAnimation {
-                            duration: 150
+                            duration: Motion.scaledDuration(150)
                         }
                     }
                 }

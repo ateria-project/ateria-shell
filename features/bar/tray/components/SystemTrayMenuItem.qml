@@ -75,6 +75,7 @@ Item {
                             : 0
 
                 Behavior on opacity {
+                    enabled: !Motion.reducedMotion
                     OpacityAnimator {
                         duration: Motion.durationShort
                         easing.type: Motion.easingStandard

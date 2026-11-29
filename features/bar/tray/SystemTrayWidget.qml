@@ -41,7 +41,10 @@ Rectangle {
     implicitWidth: root.hasItems ? (root.expanded ? root.expandedWidth : root.toggleWidth) : 0
     implicitHeight: 28
     width: root.implicitWidth
-    visible: root.hasItems || trayWidthAnimation.running
+    // Keep the tray mounted while its width collapses after the last item
+    // disappears, but never depend on that animation when reduced motion makes
+    // it instantaneous: the collapsed toggle would otherwise disappear.
+    visible: root.hasItems || (!Motion.reducedMotion && trayWidthAnimation.running)
     radius: Metrics.radiusFull
     color: Theme.scheme.surfaceContainer
     clip: true
@@ -98,6 +101,7 @@ Rectangle {
             }
 
             Behavior on opacity {
+                enabled: !Motion.reducedMotion
                 OpacityAnimator {
                     duration: Motion.durationMedium
                     easing.type: root.expanded ? Motion.easingStandardDecelerate : Motion.easingStandardAccelerate
@@ -106,6 +110,7 @@ Rectangle {
             }
 
             Behavior on scale {
+                enabled: !Motion.reducedMotion
                 ScaleAnimator {
                     duration: Motion.durationSpatialDefault
                     easing.type: Motion.easingExpressiveSpatial
@@ -154,6 +159,7 @@ Rectangle {
                 rotation: root.expanded ? 180 : 0
 
                 Behavior on rotation {
+                    enabled: !Motion.reducedMotion
                     RotationAnimator {
                         duration: Motion.durationSpatialDefault
                         easing.type: Motion.easingExpressiveSpatial
@@ -167,6 +173,7 @@ Rectangle {
             }
 
             Behavior on scale {
+                enabled: !Motion.reducedMotion
                 ScaleAnimator {
                     duration: Motion.durationNotification
                     easing.type: Motion.easingExpressiveSpatial
@@ -177,6 +184,8 @@ Rectangle {
     }
 
     Behavior on implicitWidth {
+        enabled: !Motion.reducedMotion
+
         NumberAnimation {
             id: trayWidthAnimation
 

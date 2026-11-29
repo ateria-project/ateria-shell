@@ -69,6 +69,7 @@ Item {
             color: Theme.scheme.surfaceContainer
 
             Behavior on x {
+                enabled: !Motion.reducedMotion
                 NumberAnimation {
                     duration: Motion.durationMedium
                     easing.type: Motion.easingEmphasizedDecelerate
@@ -76,6 +77,7 @@ Item {
                 }
             }
             Behavior on width {
+                enabled: !Motion.reducedMotion
                 NumberAnimation {
                     duration: Motion.durationMedium
                     easing.type: Motion.easingEmphasized
@@ -105,6 +107,7 @@ Item {
                 : (root.useAppIcons ? Theme.scheme.surfaceContainerHighest : Theme.scheme.secondaryContainer)
 
             Behavior on color {
+                enabled: !Motion.reducedMotion
                 ColorAnimation { duration: Motion.durationShort }
             }
         }
@@ -176,6 +179,7 @@ Item {
                                 color: workspaceRow.active ? Theme.scheme.primary : (workspaceRow.occupied ? Theme.scheme.surfaceContainerHigh : "transparent")
 
                                 Behavior on color {
+                                    enabled: !Motion.reducedMotion
                                     ColorAnimation {
                                         duration: Motion.durationShort
                                     }
@@ -189,6 +193,7 @@ Item {
                                 opacity: !workspaceRow.active && workspaceControl.hovered ? 0.08 : (!workspaceRow.active && workspaceControl.visualFocus ? 0.14 : 0)
 
                                 Behavior on opacity {
+                                    enabled: !Motion.reducedMotion
                                     NumberAnimation {
                                         duration: Motion.durationShort
                                     }
@@ -210,12 +215,15 @@ Item {
                                 font.weight: Font.Medium
 
                                 Behavior on color {
-                                    ColorAnimation { duration: 140 }
+                                    enabled: !Motion.reducedMotion
+                                    ColorAnimation { duration: Motion.scaledDuration(140) }
                                 }
                                 Behavior on opacity {
-                                    NumberAnimation { duration: 140 }
+                                    enabled: !Motion.reducedMotion
+                                    NumberAnimation { duration: Motion.scaledDuration(140) }
                                 }
                                 Behavior on scale {
+                                    enabled: !Motion.reducedMotion
                                     NumberAnimation {
                                         duration: Motion.durationMedium
                                         easing.type: Motion.easingEmphasizedDecelerate
@@ -226,6 +234,7 @@ Item {
                         }
 
                         Behavior on scale {
+                            enabled: !Motion.reducedMotion
                             NumberAnimation {
                                 duration: Motion.durationShort
                                 easing.type: Motion.easingStandard
@@ -248,7 +257,7 @@ Item {
                                 property: "opacity"
                                 from: 0
                                 to: 1
-                                duration: 140
+                                duration: Motion.scaledDuration(140)
                                 easing.type: Motion.easingStandardDecelerate
                                 easing.bezierCurve: Motion.standardDecelerateCurve
                             }

@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import qs.components
+import qs.platform.theme
 import qs.theme
 
 Item {
@@ -52,13 +53,44 @@ Item {
                 title: String(root.category.title ?? root.namespaceName)
             }
 
+            Rectangle {
+                id: appearanceNotice
+
+                visible: root.namespaceName === "appearance" && ThemeController.notice.length > 0
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    top: pageHeader.bottom
+                    leftMargin: Metrics.spacingLg
+                    rightMargin: Metrics.spacingLg
+                    topMargin: Metrics.spacingSm
+                }
+                height: visible ? noticeText.implicitHeight + Metrics.spacingMd * 2 : 0
+                radius: Metrics.radiusMd
+                color: Theme.scheme.errorContainer
+
+                M3Text {
+                    id: noticeText
+
+                    anchors {
+                        fill: parent
+                        margins: Metrics.spacingMd
+                    }
+                    text: ThemeController.notice
+                    color: Theme.scheme.onErrorContainer
+                    font.pixelSize: 13
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                }
+            }
+
             ListView {
                 id: settingsList
 
                 anchors {
                     left: parent.left
                     right: parent.right
-                    top: pageHeader.bottom
+                    top: appearanceNotice.visible ? appearanceNotice.bottom : pageHeader.bottom
                     bottom: parent.bottom
                 }
                 model: root.groups

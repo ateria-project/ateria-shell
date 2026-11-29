@@ -35,7 +35,7 @@ Item {
     // Host can freeze the wave animation while the card is off-screen.
     property bool animationActive: true
     // Power saver drops decorative cross-fades and colour sweeps.
-    readonly property bool motionEnabled: !PowerService.powerSaver
+    readonly property bool motionEnabled: !PowerService.powerSaver && !Motion.reducedMotion
 
     signal playPauseRequested
     signal nextRequested
@@ -156,6 +156,7 @@ Item {
     property real waveAmplitudeFactor: root.displayPlaying && !root.scrubbing
         && !PowerService.powerSaver ? 1 : 0
     Behavior on waveAmplitudeFactor {
+        enabled: root.motionEnabled
         NumberAnimation { duration: 600; easing.type: Easing.OutCubic }
     }
 
@@ -594,6 +595,7 @@ Item {
                 opacity: playMouse.pressed ? 0.1 : playMouse.containsMouse ? 0.06 : 0
 
                 Behavior on opacity {
+                    enabled: !Motion.reducedMotion
                     NumberAnimation { duration: 100 }
                 }
             }
@@ -672,6 +674,7 @@ Item {
                 opacity: transportMouse.pressed ? 0.12 : transportMouse.containsMouse ? 0.07 : 0
 
                 Behavior on opacity {
+                    enabled: !Motion.reducedMotion
                     NumberAnimation { duration: 100 }
                 }
             }
@@ -792,9 +795,11 @@ Item {
             color: root.onArtwork
 
             Behavior on width {
+                enabled: !Motion.reducedMotion
                 NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
             }
             Behavior on height {
+                enabled: !Motion.reducedMotion
                 NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
             }
         }

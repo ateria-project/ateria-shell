@@ -157,6 +157,8 @@ T.Switch {
             }
 
             Behavior on x {
+                enabled: !Motion.reducedMotion
+
                 SpringAnimation {
                     spring: 6.0
                     damping: 0.35
@@ -166,6 +168,8 @@ T.Switch {
             }
 
             Behavior on width {
+                enabled: !Motion.reducedMotion
+
                 SpringAnimation {
                     spring: 6.0
                     damping: 0.35
@@ -197,7 +201,7 @@ T.Switch {
     }
 
     component M3SwitchGeometryAnimation: PropertyAnimation {
-        duration: 260
+        duration: Motion.scaledDuration(260)
         easing.type: Motion.easingExpressiveFastSpatial
         easing.bezierCurve: Motion.expressiveFastSpatialCurve
     }

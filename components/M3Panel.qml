@@ -25,7 +25,7 @@ Rectangle {
 
         Behavior on strokeColor {
             ColorAnimation {
-                duration: 200
+                duration: Motion.scaledDuration(200)
                 easing.type: Easing.OutCubic
             }
         }
@@ -49,7 +49,7 @@ Rectangle {
 
         Behavior on strokeColor {
             ColorAnimation {
-                duration: 200
+                duration: Motion.scaledDuration(200)
                 easing.type: Easing.OutCubic
             }
         }

@@ -2,6 +2,7 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
+import qs.platform.theme
 
 Singleton {
     readonly property real fastSpatialSpring: 4.0
@@ -9,15 +10,26 @@ Singleton {
     readonly property real fastSpatialMass: 1.0
     readonly property real fastSpatialEpsilon: 0.01
 
-    readonly property int durationShort: 100
-    readonly property int durationMedium: 200
-    readonly property int durationNotification: 240
-    readonly property int durationLong: 300
-    readonly property int durationSpatialDefault: 380
-    readonly property int durationPageTransition: 320
-    readonly property int durationExpressiveFastSpatial: 350
-    readonly property int durationExpressiveDefaultEffects: 200
-    readonly property int durationExpressiveSlowEffects: 300
+    // Reduced motion keeps state changes immediate while leaving layout and
+    // geometry intact. Components with spring animations disable them through
+    // this flag as well.
+    readonly property bool reducedMotion: AppearanceSettings.reducedMotion
+
+    readonly property int durationShort: reducedMotion ? 0 : 100
+    readonly property int durationMedium: reducedMotion ? 0 : 200
+    readonly property int durationNotification: reducedMotion ? 0 : 240
+    readonly property int durationLong: reducedMotion ? 0 : 300
+    readonly property int durationSpatialDefault: reducedMotion ? 0 : 380
+    readonly property int durationPageTransition: reducedMotion ? 0 : 320
+    readonly property int durationExpressiveFastSpatial: reducedMotion ? 0 : 350
+    readonly property int durationExpressiveDefaultEffects: reducedMotion ? 0 : 200
+    readonly property int durationExpressiveSlowEffects: reducedMotion ? 0 : 300
+
+    // For one-off literals and transitions that predate the shared duration
+    // scale. Reading reducedMotion keeps the binding responsive to changes.
+    function scaledDuration(milliseconds: int): int {
+        return reducedMotion ? 0 : milliseconds;
+    }
 
     readonly property int easingStandard: Easing.BezierSpline
     readonly property list<real> standardCurve: [0.2, 0.0, 0.0, 1.0, 1.0, 1.0]

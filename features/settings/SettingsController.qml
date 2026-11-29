@@ -1,5 +1,6 @@
 import QtQuick
 import qs.platform.settings
+import qs.platform.theme
 
 QtObject {
     id: root
@@ -8,8 +9,10 @@ QtObject {
     property string selectedNamespace: ""
 
     readonly property var categories: {
-        const preferredOrder = ["wallpaper", "typography", "bar", "media", "weather", "launcher"];
-        const names = Object.keys(SettingsService.schema);
+        const preferredOrder = ["wallpaper", "appearance", "typography", "bar", "media", "weather", "launcher"];
+        // The example category only exists for development. Keep its stored
+        // values registered but out of the normal Settings navigation.
+        const names = Object.keys(SettingsService.schema).filter(name => name !== "example" || AppearanceSettings.showExampleFeature);
         names.sort((left, right) => {
             const leftIndex = preferredOrder.indexOf(left);
             const rightIndex = preferredOrder.indexOf(right);
@@ -28,7 +31,9 @@ QtObject {
     function category(namespaceName: string): var {
         switch (namespaceName) {
         case "wallpaper":
-            return { namespaceName, title: qsTr("Wallpaper & style"), description: qsTr("Folders, images, appearance"), icon: "palette", tone: "tertiary", group: "appearance" };
+            return { namespaceName, title: qsTr("Wallpaper & style"), description: qsTr("Folders, images, wallpaper"), icon: "palette", tone: "tertiary", group: "appearance" };
+        case "appearance":
+            return { namespaceName, title: qsTr("Appearance"), description: qsTr("Theme, schedule, motion"), icon: "light_mode", tone: "secondary", group: "appearance" };
         case "typography":
             return { namespaceName, title: qsTr("Fonts"), description: qsTr("Interface, monospace, emoji"), icon: "font_download", tone: "secondary", group: "appearance" };
         case "bar":

@@ -28,36 +28,36 @@ Item {
     height: root.orientation === Qt.Vertical ? root.animatedExtent : root.crossExtent
 
     Behavior on leadingStart {
-        enabled: root.motionEnabled
+        enabled: root.motionEnabled && !Motion.reducedMotion
         NumberAnimation {
-            duration: 120
+            duration: Motion.scaledDuration(120)
             easing.type: Motion.easingEmphasizedDecelerate
             easing.bezierCurve: Motion.emphasizedDecelerateCurve
         }
     }
 
     Behavior on leadingEnd {
-        enabled: root.motionEnabled
+        enabled: root.motionEnabled && !Motion.reducedMotion
         NumberAnimation {
-            duration: 120
+            duration: Motion.scaledDuration(120)
             easing.type: Motion.easingEmphasizedDecelerate
             easing.bezierCurve: Motion.emphasizedDecelerateCurve
         }
     }
 
     Behavior on trailingStart {
-        enabled: root.motionEnabled
+        enabled: root.motionEnabled && !Motion.reducedMotion
         NumberAnimation {
-            duration: 280
+            duration: Motion.scaledDuration(280)
             easing.type: Motion.easingEmphasized
             easing.bezierCurve: Motion.emphasizedCurve
         }
     }
 
     Behavior on trailingEnd {
-        enabled: root.motionEnabled
+        enabled: root.motionEnabled && !Motion.reducedMotion
         NumberAnimation {
-            duration: 280
+            duration: Motion.scaledDuration(280)
             easing.type: Motion.easingEmphasized
             easing.bezierCurve: Motion.emphasizedCurve
         }

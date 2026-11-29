@@ -33,6 +33,8 @@ M3Panel {
         scale: down ? 0.98 : 1.0
 
         Behavior on scale {
+            enabled: !Motion.reducedMotion
+
             SpringAnimation {
                 spring: Motion.fastSpatialSpring
                 damping: Motion.fastSpatialDamping

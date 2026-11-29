@@ -77,6 +77,8 @@ AbstractButton {
     }
 
     Behavior on scale {
+        enabled: !Motion.reducedMotion
+
         SpringAnimation {
             spring: Motion.fastSpatialSpring
             damping: Motion.fastSpatialDamping

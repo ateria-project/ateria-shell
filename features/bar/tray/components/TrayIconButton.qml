@@ -74,6 +74,7 @@ Item {
             opacity: pointerArea.pressed ? Theme.statePressedOpacity : pointerArea.containsMouse ? Theme.stateHoverOpacity : root.activeFocus ? Theme.stateFocusOpacity : 0
 
             Behavior on opacity {
+                enabled: !Motion.reducedMotion
                 NumberAnimation {
                     duration: Motion.durationShort
                     easing.type: Motion.easingStandard

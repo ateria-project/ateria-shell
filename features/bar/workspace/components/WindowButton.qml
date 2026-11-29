@@ -59,9 +59,11 @@ AbstractButton {
         opacity: root.urgent && !root.active ? 1 : root.hovered && !root.active ? 0.08 : root.visualFocus && !root.active ? 0.14 : 0
 
         Behavior on color {
+            enabled: !Motion.reducedMotion
             ColorAnimation { duration: Motion.durationShort }
         }
         Behavior on opacity {
+            enabled: !Motion.reducedMotion
             NumberAnimation { duration: Motion.durationShort }
         }
     }
@@ -82,9 +84,11 @@ AbstractButton {
             visible: root.iconSource.length > 0 && status !== Image.Error
 
             Behavior on opacity {
-                NumberAnimation { duration: 140 }
+                enabled: !Motion.reducedMotion
+                NumberAnimation { duration: Motion.scaledDuration(140) }
             }
             Behavior on scale {
+                enabled: !Motion.reducedMotion
                 NumberAnimation {
                     duration: Motion.durationMedium
                     easing.type: Motion.easingEmphasizedDecelerate
@@ -104,9 +108,11 @@ AbstractButton {
             font.weight: Font.Medium
 
             Behavior on opacity {
-                NumberAnimation { duration: 140 }
+                enabled: !Motion.reducedMotion
+                NumberAnimation { duration: Motion.scaledDuration(140) }
             }
             Behavior on scale {
+                enabled: !Motion.reducedMotion
                 NumberAnimation {
                     duration: Motion.durationMedium
                     easing.type: Motion.easingEmphasizedDecelerate
@@ -117,6 +123,7 @@ AbstractButton {
     }
 
     Behavior on scale {
+        enabled: !Motion.reducedMotion
         NumberAnimation {
             duration: Motion.durationShort
             easing.type: Motion.easingStandard

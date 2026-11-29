@@ -16,7 +16,7 @@ QtObject {
     property int enterSpatialDuration: Motion.durationSpatialDefault
     property int exitSpatialDuration: Motion.durationMedium
     property int enterEffectsDuration: Motion.durationExpressiveDefaultEffects
-    property int exitEffectsDuration: 160
+    property int exitEffectsDuration: Motion.scaledDuration(160)
 
     readonly property real progress: root._effectsProgress
     readonly property real spatialProgress: root._spatialProgress

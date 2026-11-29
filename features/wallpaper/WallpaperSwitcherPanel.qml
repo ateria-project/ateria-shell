@@ -296,7 +296,7 @@ TransientPanelWindow {
                             }
                         }
                         Behavior on opacity {
-                            NumberAnimation { duration: 150 }
+                            NumberAnimation { duration: Motion.scaledDuration(150) }
                         }
                     }
                 }

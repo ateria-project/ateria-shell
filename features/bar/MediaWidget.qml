@@ -109,6 +109,12 @@ Rectangle {
     }
 
     function startArtworkRotation() {
+        if (Motion.reducedMotion) {
+            artworkRotation.stop();
+            artworkClip.rotation = 0;
+            return;
+        }
+
         const key = root.pendingArtworkRotationKey;
         if (key.length === 0 || key === root.rotatedArtworkKey || !root.isActive || !root.activeArtworkReady || PowerService.powerSaver)
             return;
@@ -140,6 +146,13 @@ Rectangle {
     }
 
     function updateMarquee() {
+        if (Motion.reducedMotion) {
+            root.stopMarquee();
+            root.initialMarqueeActive = false;
+            titleText.x = 0;
+            return;
+        }
+
         if (root.initialMarqueeActive)
             return;
 
@@ -169,6 +182,13 @@ Rectangle {
     }
 
     function startMarquee(resetPosition: bool) {
+        if (Motion.reducedMotion) {
+            root.stopMarquee();
+            root.initialMarqueeActive = false;
+            titleText.x = 0;
+            return;
+        }
+
         if (mediaWidthAnimation.running)
             return;
 
@@ -292,6 +312,24 @@ Rectangle {
                 artworkClip.rotation = 0;
                 root.rotatedArtworkKey = "";
             } else {
+                root.startArtworkRotation();
+            }
+        }
+    }
+
+    Connections {
+        target: Motion
+
+        function onReducedMotionChanged() {
+            if (Motion.reducedMotion) {
+                root.stopMarquee();
+                root.initialMarqueeActive = false;
+                titleText.x = 0;
+                artworkRotation.stop();
+                artworkClip.rotation = 0;
+                root.rotatedArtworkKey = "";
+            } else {
+                root.requestInitialMarquee();
                 root.startArtworkRotation();
             }
         }

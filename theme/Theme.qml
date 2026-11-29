@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import qs.platform.theme
 
 /*
  * Material 3 color-role theme singleton.
@@ -7,8 +8,9 @@ import QtQuick
 QtObject {
     id: theme
 
-    // Scheme selection
-    property bool darkMode: true
+    // Scheme selection. ThemeController resolves the configured appearance
+    // mode (including scheduled and follow-system behavior) into a scheme.
+    readonly property bool darkMode: ThemeController.darkMode
     // Common Material 3 state opacities.
     readonly property real stateHoverOpacity: 0.08
     readonly property real stateFocusOpacity: 0.1
@@ -135,14 +137,6 @@ QtObject {
     function setGeneratedSchemes(light, dark) {
         generatedLightScheme = light;
         generatedDarkScheme = dark;
-    }
-
-    function setDarkMode(enabled) {
-        darkMode = enabled;
-    }
-
-    function toggleDarkMode() {
-        darkMode = !darkMode;
     }
 
     // Creates a Material state-layer color from an existing role.
