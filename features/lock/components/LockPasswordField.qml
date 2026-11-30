@@ -31,7 +31,8 @@ Rectangle {
     readonly property real dotSize: Math.max(6, Math.round(8 * root.uiScale))
     readonly property real dotSpacing: Math.round(root.dotSize * 0.55)
     readonly property real dotAdvance: Math.round(root.dotSize * 1.55) + root.dotSpacing
-    readonly property real expandedWidth: Math.min(root.centerWidth, Math.round(420 * root.uiScale))
+    // Grows only slightly while typing, so the pill stays visually calm.
+    readonly property real expandedWidth: Math.min(root.centerWidth, Math.round(360 * root.uiScale))
     readonly property real collapsedWidth: Math.min(root.expandedWidth, Math.round(305 * root.uiScale))
     readonly property string statusText: {
         if (root.success)
