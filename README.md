@@ -301,5 +301,3 @@ Remove `~/.cache/quickshell` only if you do not use any other Quickshell configu
 ## Credits
 
 Ateria is built on [Quickshell](https://quickshell.org/), [Niri](https://github.com/YaLTeR/niri) and [Matugen](https://github.com/InioX/matugen). Weather artwork comes from [bignutty/google-weather-icons](https://github.com/bignutty/google-weather-icons). Bundled Unsplash photography is credited by its filenames in `assets/`.
-
-This repository does not include a license file. Add one before distributing Ateria or accepting contributions.
