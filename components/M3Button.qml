@@ -24,6 +24,10 @@ AbstractButton {
     property real iconWeight: 500
     property real iconGrade: 0
     property real iconOpticalSize: Math.max(20, root.iconSize)
+    // Press feedback is tunable so compact controls can use a more visible
+    // bounce without changing every button in the shell.
+    property real pressScale: 0.96
+    property real pressDamping: Motion.fastSpatialDamping
 
     property color containerColor: {
         switch (root.style) {
@@ -67,7 +71,7 @@ AbstractButton {
 
     spacing: 8
 
-    scale: root.down ? 0.96 : 1
+    scale: root.down ? root.pressScale : 1
     opacity: root.enabled ? 1 : root.disabledOpacity
 
     Accessible.name: root.hasText ? root.text : root.iconName
@@ -167,7 +171,7 @@ AbstractButton {
 
         SpringAnimation {
             spring: Motion.fastSpatialSpring
-            damping: Motion.fastSpatialDamping
+            damping: root.pressDamping
             mass: Motion.fastSpatialMass
             epsilon: Motion.fastSpatialEpsilon
         }

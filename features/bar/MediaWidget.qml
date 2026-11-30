@@ -20,6 +20,10 @@ Rectangle {
     readonly property real maximumTextWidth: root.maximumWidth - root.fixedContentWidth
     readonly property real fittedTextWidth: Math.min(titleText.implicitWidth, root.maximumTextWidth)
     readonly property bool playing: MprisService.isPlaying
+    // MPRIS answers playback commands asynchronously, which made the bar icon
+    // lag behind the click. Show the requested state immediately and reconcile
+    // with the player once it answers.
+    property bool displayPlaying: root.playing
     readonly property real position: MprisService.position
     readonly property real length: MprisService.length
     property real shownPosition: 0
@@ -62,6 +66,12 @@ Rectangle {
     function syncPosition() {
         const position = Math.max(0, MprisService.position);
         root.shownPosition = root.length > 0 ? Math.min(position, root.length) : position;
+    }
+
+    function togglePlayback(): void {
+        root.displayPlaying = !root.displayPlaying;
+        MprisService.togglePlayback();
+        playbackReconcile.restart();
     }
 
     function syncArtwork() {
@@ -240,7 +250,13 @@ Rectangle {
     clip: true
 
     onPlayingChanged: {
+        playbackReconcile.stop();
+        root.displayPlaying = root.playing;
         root.updateInactivityState();
+    }
+    onDisplayPlayingChanged: {
+        if (!Motion.reducedMotion)
+            playPauseIconBounce.restart();
     }
     onPositionChanged: root.syncPosition()
     onLengthChanged: root.syncPosition()
@@ -306,6 +322,27 @@ Rectangle {
         onTriggered: root.inactiveHidden = true
     }
 
+    Timer {
+        id: playbackReconcile
+
+        interval: 1500
+        repeat: false
+        onTriggered: root.displayPlaying = root.playing
+    }
+
+    // Pair the button press bounce with a small pop on the glyph itself so the
+    // play/pause swap feels like part of the same response.
+    NumberAnimation {
+        id: playPauseIconBounce
+
+        target: playPauseButton.contentItem
+        property: "scale"
+        from: 0.7
+        to: 1
+        duration: Motion.scaledDuration(260)
+        easing.type: Easing.OutBack
+    }
+
     // Advance the ring locally between MPRIS position updates. Quickshell
     // deliberately does not emit position changes every second, so reading
     // the property on a timer returns a stale value. A one-second step is
@@ -313,7 +350,7 @@ Rectangle {
     Timer {
         interval: PowerService.powerSaver ? 2000 : 1000
         repeat: true
-        running: root.isActive && root.playing && root.length > 0 && root.shownPosition < root.length
+        running: root.isActive && root.displayPlaying && root.length > 0 && root.shownPosition < root.length
         onTriggered: root.shownPosition = Math.min(root.length, root.shownPosition + interval / 1000)
     }
 
@@ -459,6 +496,8 @@ Rectangle {
         iconName: "skip_next"
         iconSize: 18
         iconFilled: true
+        pressScale: 0.9
+        pressDamping: 0.26
         contentColor: Theme.scheme.onSurface
         leftPadding: 3
         rightPadding: 5
@@ -478,15 +517,17 @@ Rectangle {
         height: 24
         enabled: MprisService.canTogglePlayback
         style: M3Button.Tonal
-        iconName: MprisService.isPlaying ? "pause" : "play_arrow"
+        iconName: root.displayPlaying ? "pause" : "play_arrow"
         iconSize: 18
         iconFilled: true
+        pressScale: 0.9
+        pressDamping: 0.26
         leftPadding: 5
         rightPadding: 5
         topPadding: 3
         bottomPadding: 3
-        Accessible.name: MprisService.isPlaying ? qsTr("Pause") : qsTr("Play")
-        onClicked: MprisService.togglePlayback()
+        Accessible.name: root.displayPlaying ? qsTr("Pause") : qsTr("Play")
+        onClicked: root.togglePlayback()
     }
 
     Item {
