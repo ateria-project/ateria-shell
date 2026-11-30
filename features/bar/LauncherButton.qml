@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls.Basic
-import qs.components
 import qs.shell
 import qs.theme
 
@@ -28,11 +27,11 @@ AbstractButton {
         }
     }
 
-    contentItem: M3Icon {
-        name: "apps"
-        size: 20
+    contentItem: LauncherIcon {
+        mode: BarSettings.launcherIcon
+        customIcon: BarSettings.launcherCustomIcon
         color: SurfaceController.launcherOpen ? Theme.scheme.onSecondaryContainer : Theme.scheme.onSurface
-        opacity: 0.95
+        iconSize: 20
     }
 
     HoverHandler {

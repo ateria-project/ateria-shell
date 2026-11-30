@@ -20,6 +20,10 @@ QtObject {
     readonly property string monthStyleShort: "short"
     readonly property string monthStyleNumeric: "numeric"
 
+    readonly property string launcherIconDefault: "default"
+    readonly property string launcherIconDistro: "distro"
+    readonly property string launcherIconCustom: "custom"
+
     readonly property var schema: ({
             "position": {
                 type: "enum",
@@ -203,6 +207,28 @@ QtObject {
                 description: qsTr("Text shown between the date and the time. Leave empty for a single space."),
                 group: "clock",
                 order: 90
+            },
+            "launcherIcon": {
+                type: "enum",
+                defaultValue: root.launcherIconDefault,
+                options: [
+                    { id: root.launcherIconDefault, label: qsTr("Default (apps)") },
+                    { id: root.launcherIconDistro, label: qsTr("Distribution logo") },
+                    { id: root.launcherIconCustom, label: qsTr("Custom icon") }
+                ],
+                label: qsTr("Launcher icon"),
+                description: qsTr("Chooses the icon shown on the bar launcher button."),
+                group: "launcher",
+                order: 100
+            },
+            "launcherCustomIcon": {
+                type: "string",
+                defaultValue: "",
+                placeholder: qsTr("Icon name or /path/to/icon.svg"),
+                label: qsTr("Custom launcher icon"),
+                description: qsTr("Icon theme name or absolute file path. Used when Launcher icon is set to Custom."),
+                group: "launcher",
+                order: 110
             }
         })
 
@@ -227,6 +253,8 @@ QtObject {
     readonly property string clockMonthStyle: SettingsService.value("bar", "clockMonthStyle") ?? root.monthStyleLong
     readonly property bool clockShowYear: SettingsService.value("bar", "clockShowYear") ?? false
     readonly property string clockDateSeparator: String(SettingsService.value("bar", "clockDateSeparator") ?? "   •   ")
+    readonly property string launcherIcon: SettingsService.value("bar", "launcherIcon") ?? root.launcherIconDefault
+    readonly property string launcherCustomIcon: String(SettingsService.value("bar", "launcherCustomIcon") ?? "").trim()
 
     function setPosition(value) {
         return SettingsService.setValue("bar", "position", value);
