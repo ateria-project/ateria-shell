@@ -37,6 +37,10 @@ Item {
     property bool animationActive: true
     // Power saver drops decorative cross-fades and colour sweeps.
     readonly property bool motionEnabled: !PowerService.powerSaver && !Motion.reducedMotion
+    // The shared Motion spring is tuned for the bar's subtle 4% press scale.
+    // The card's buttons move further, so the same low damping reads as several
+    // visible wobbles; use a little more damping for a single bounce.
+    readonly property real buttonSpringDamping: 0.26
 
     signal playPauseRequested
     signal nextRequested
@@ -653,6 +657,18 @@ Item {
             // the icon still swaps as before.
             radius: root.displayPlaying ? root.buttonRadius : width / 2
             color: root.lightContainer
+            scale: playMouse.pressed ? 0.9 : 1
+
+            Behavior on scale {
+                enabled: !Motion.reducedMotion
+
+                SpringAnimation {
+                    spring: Motion.fastSpatialSpring
+                    damping: root.buttonSpringDamping
+                    mass: Motion.fastSpatialMass
+                    epsilon: Motion.fastSpatialEpsilon
+                }
+            }
 
             Behavior on radius {
                 enabled: root.motionEnabled
@@ -740,6 +756,18 @@ Item {
 
             width: root.transportHitSize
             height: root.transportHitSize
+            scale: transportMouse.pressed && transport.active ? 0.9 : 1
+
+            Behavior on scale {
+                enabled: !Motion.reducedMotion
+
+                SpringAnimation {
+                    spring: Motion.fastSpatialSpring
+                    damping: root.buttonSpringDamping
+                    mass: Motion.fastSpatialMass
+                    epsilon: Motion.fastSpatialEpsilon
+                }
+            }
 
             Rectangle {
                 anchors.centerIn: parent
