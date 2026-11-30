@@ -2,7 +2,7 @@
 
 A complete desktop shell for [Niri](https://github.com/YaLTeR/niri) written in QML and C++ on top of Quickshell.
 
-It includes a status bar, launcher, notifications, quick settings, calendar, weather, lock screen, and a built-in wallpaper renderer (supporting images and video without an external daemon). Native Qt modules back the network, Bluetooth, workspace, and session services, while Matugen generates dynamic Material 3 palettes from your wallpaper for the shell and optional terminal/compositor presets.
+It includes a status bar, launcher, notifications, quick settings, calendar, weather, lock screen, a desktop audio visualizer, and a built-in wallpaper renderer (supporting images and video without an external daemon). Native Qt modules back the network, Bluetooth, workspace, and session services, while Matugen generates dynamic Material 3 palettes from your wallpaper for the shell and optional terminal/compositor presets.
 
 ---
 
@@ -35,6 +35,7 @@ Optional tools add specific features:
 | `notify-send` | Notifications from scripts. |
 | `swaylock`, `gtklock` or `hyprlock` | Lock-screen crash recovery and fallback. |
 | `pavucontrol` | Default audio-settings shortcut. |
+| `cava` | Desktop audio visualizer. |
 | `kitty`, `firefox`, `code`, `thunar` | Default Niri application shortcuts. |
 
 ### Install dependencies on Arch
@@ -46,7 +47,7 @@ sudo pacman -S --needed \
   networkmanager libnm bluez bluez-utils \
   pipewire wireplumber upower \
   niri matugen python libnotify \
-  cliphist wl-clipboard brightnessctl ddcutil gpu-screen-recorder \
+  cliphist wl-clipboard brightnessctl ddcutil gpu-screen-recorder cava \
   ttf-material-symbols-variable
 ```
 
@@ -171,6 +172,8 @@ Place wallpapers in `~/Pictures/Wallpapers/`, or choose another folder in **Sett
 Matugen derives the shell's Material 3 palette from the selected wallpaper and writes matching colors for any installed Niri, Kitty, Foot and Fish presets. Video wallpapers pause when a large window covers the output, during power saver, and while the session is locked.
 
 **Settings → Appearance → Palette style** controls how much of the wallpaper's color the palette keeps: Tonal spot (calm Material default), Vibrant, Content, Expressive, Fidelity, or Fruit salad. Changing it regenerates the palette immediately and updates the terminal and compositor presets too.
+
+The desktop audio visualizer requires `cava` and can be disabled in **Settings → Wallpaper & style**.
 
 **Settings → Appearance → Widget accents** controls how active bar widgets are colored. Muted keeps one neutral selection color; Categorized gives each widget its own primary, secondary or tertiary accent; Soft uses the matching container colors for a quieter result.
 

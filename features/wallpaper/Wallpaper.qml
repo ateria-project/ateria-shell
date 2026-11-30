@@ -7,7 +7,6 @@ import Quickshell.Wayland
 import qs.platform.power
 import qs.platform.session
 import qs.platform.workspace
-import qs.theme
 
 PanelWindow {
     id: root

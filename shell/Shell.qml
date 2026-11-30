@@ -115,6 +115,16 @@ Scope {
     Variants {
         model: Quickshell.screens
 
+        VisualizerSurface {
+            required property var modelData
+
+            screen: modelData
+        }
+    }
+
+    Variants {
+        model: Quickshell.screens
+
         Bar {
             id: bar
 
