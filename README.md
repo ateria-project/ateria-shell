@@ -170,6 +170,8 @@ Place wallpapers in `~/Pictures/Wallpapers/`, or choose another folder in **Sett
 
 Matugen derives the shell's Material 3 palette from the selected wallpaper and writes matching colors for any installed Niri, Kitty, Foot and Fish presets. Video wallpapers pause when a large window covers the output, during power saver, and while the session is locked.
 
+**Settings → Appearance → Palette style** controls how much of the wallpaper's color the palette keeps: Tonal spot (calm Material default), Vibrant, Content, Expressive, Fidelity, or Fruit salad. Changing it regenerates the palette immediately and updates the terminal and compositor presets too.
+
 Weather uses Open-Meteo and needs no API key. Leave the location empty for IP-based detection, or set a city in **Settings → Weather**.
 
 ---

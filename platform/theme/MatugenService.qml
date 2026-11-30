@@ -20,8 +20,15 @@ Singleton {
     readonly property string matugenRoot: WallpaperCacheService.localPath(Quickshell.shellPath("matugen"))
     // Covers the source image and every input that can change the generated
     // scheme. Template edits invalidate the cache so installed color files are
-    // never left on an older template.
-    readonly property string fingerprintScript: "stat -c '%n|%s|%y' -- \"$1\" \"$2/config.toml\" \"$2\"/templates/* \"$3\""
+    // never left on an older template. The scheme style is appended so
+    // switching palette styles regenerates instead of restoring stale colors.
+    readonly property string fingerprintScript: "stat -c '%n|%s|%y' -- \"$1\" \"$2/config.toml\" \"$2\"/templates/* \"$3\"; printf 'scheme=%s\\n' \"$4\""
+    // Matugen scheme type derived from the Appearance settings. Passed on the
+    // command line so switching styles does not rewrite the user's config.
+    readonly property string schemeType: AppearanceSettings.matugenSchemeType
+    // Scheme the in-flight generation was started with. If the setting changes
+    // mid-run, the stale result is discarded and generation is restarted.
+    property string inFlightScheme: ""
     property string requestedSource: ""
     property string requestedPath: ""
     property string inFlightPath: ""
@@ -86,7 +93,23 @@ Singleton {
 
     function fingerprintArguments(sourcePath: string): var {
         return ["sh", "-c", root.fingerprintScript, "ateria-theme-fingerprint",
-                sourcePath, root.matugenRoot, root.matugenPath];
+                sourcePath, root.matugenRoot, root.matugenPath, root.schemeType];
+    }
+
+    // Forces the current wallpaper's palette to be regenerated with the active
+    // scheme style. Used when the user changes the palette setting.
+    function refresh(): void {
+        if (root.requestedPath.length === 0)
+            return;
+
+        root.completedPath = "";
+        root.resultApplied = false;
+        if (MatugenRunner.running) {
+            // finishGeneration sees the scheme difference and restarts once
+            // the old generation exits.
+            return;
+        }
+        requestTimer.restart();
     }
 
     function paletteEntryFor(sourcePath: string): var {
@@ -259,9 +282,11 @@ Singleton {
         thumbnailWaitTimer.stop();
         imageCacheWaitTimer.stop();
         root.inFlightPath = root.requestedPath;
+        root.inFlightScheme = root.schemeType;
         root.resultApplied = false;
         if (!MatugenRunner.generate(root.matugenPath, imagePath,
-                                    root.configPath, root.inFlightPath)) {
+                                    root.configPath, root.inFlightPath,
+                                    root.schemeType)) {
             root.inFlightPath = "";
             requestTimer.restart();
         }
@@ -355,7 +380,8 @@ Singleton {
 
     function applyGeneratedOutput(sourcePath: string, output: string,
                                   reportError: bool): bool {
-        if (sourcePath.length === 0 || sourcePath !== root.requestedPath)
+        if (sourcePath.length === 0 || sourcePath !== root.requestedPath
+                || root.inFlightScheme !== root.schemeType)
             return false;
 
         const result = MatugenParser.parse(output);
@@ -378,9 +404,10 @@ Singleton {
 
     function finishGeneration(sourcePath: string, exitCode: int,
                               output: string, error: string): void {
+        const schemeChanged = root.inFlightScheme !== root.schemeType;
         root.inFlightPath = "";
 
-        if (sourcePath === root.requestedPath) {
+        if (!schemeChanged && sourcePath === root.requestedPath) {
             if (exitCode !== 0) {
                 const detail = error.trim();
                 root.lastError = detail.length > 0 ? detail : "Matugen exited with code " + exitCode;
@@ -390,7 +417,9 @@ Singleton {
                 root.applyGeneratedOutput(sourcePath, output, true);
         }
 
-        if (root.requestedPath !== sourcePath)
+        // A style change makes the in-flight result obsolete; regenerate with
+        // the new scheme instead of keeping the old palette.
+        if (schemeChanged || root.requestedPath !== sourcePath)
             requestTimer.restart();
     }
 
@@ -421,6 +450,14 @@ Singleton {
         interval: 75
         repeat: false
         onTriggered: root.finishImageCacheWait()
+    }
+
+    Connections {
+        target: AppearanceSettings
+
+        function onPaletteStyleChanged(): void {
+            root.refresh();
+        }
     }
 
     Connections {
@@ -490,6 +527,11 @@ Singleton {
                 }
                 return;
             }
+            // The stored scheme no longer matches the wallpaper, templates or
+            // palette style. Drop it so generation runs instead of retrying
+            // the same stale fingerprint forever.
+            root.paletteEntries = root.paletteEntries.filter(candidate => candidate !== entry);
+            root.writePalette();
             requestTimer.restart();
         }
     }

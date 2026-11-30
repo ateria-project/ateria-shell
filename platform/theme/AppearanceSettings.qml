@@ -14,6 +14,16 @@ QtObject {
     readonly property string defaultLightStart: "07:00"
     readonly property string defaultDarkStart: "19:00"
 
+    // Palette styles map onto Matugen's scheme types. Tonal spot is Material's
+    // muted default; the others keep more of the wallpaper's color in accents
+    // and surface tints.
+    readonly property string paletteTonalSpot: "tonalSpot"
+    readonly property string paletteVibrant: "vibrant"
+    readonly property string paletteContent: "content"
+    readonly property string paletteExpressive: "expressive"
+    readonly property string paletteFidelity: "fidelity"
+    readonly property string paletteFruitSalad: "fruitSalad"
+
     readonly property var schema: ({
             "mode": {
                 type: "enum",
@@ -28,6 +38,22 @@ QtObject {
                 description: qsTr("Choose a fixed light or dark theme, follow the desktop appearance preference, or switch on a daily schedule."),
                 group: "appearance",
                 order: 10
+            },
+            "paletteStyle": {
+                type: "enum",
+                defaultValue: root.paletteTonalSpot,
+                options: [
+                    { id: root.paletteTonalSpot, label: qsTr("Tonal spot") },
+                    { id: root.paletteVibrant, label: qsTr("Vibrant") },
+                    { id: root.paletteContent, label: qsTr("Content") },
+                    { id: root.paletteExpressive, label: qsTr("Expressive") },
+                    { id: root.paletteFidelity, label: qsTr("Fidelity") },
+                    { id: root.paletteFruitSalad, label: qsTr("Fruit salad") }
+                ],
+                label: qsTr("Palette style"),
+                description: qsTr("Sets how much of the wallpaper's color Matugen keeps. Tonal spot is calm and neutral, while Vibrant, Expressive and Fruit salad give active widgets and indicators bolder accents. Changing it regenerates the palette."),
+                group: "appearance",
+                order: 12
             },
             "lightStart": {
                 type: "string",
@@ -66,13 +92,36 @@ QtObject {
         })
 
     readonly property string mode: SettingsService.value("appearance", "mode") ?? root.darkMode
+    readonly property string paletteStyle: SettingsService.value("appearance", "paletteStyle") ?? root.paletteTonalSpot
     readonly property string lightStart: SettingsService.value("appearance", "lightStart") ?? root.defaultLightStart
     readonly property string darkStart: SettingsService.value("appearance", "darkStart") ?? root.defaultDarkStart
     readonly property bool reducedMotion: SettingsService.value("appearance", "reducedMotion") ?? false
     readonly property bool showExampleFeature: SettingsService.value("appearance", "showExampleFeature") ?? false
 
+    // Resolves the friendly style id to the value Matugen expects for --type.
+    readonly property string matugenSchemeType: {
+        switch (root.paletteStyle) {
+        case root.paletteVibrant:
+            return "scheme-vibrant";
+        case root.paletteContent:
+            return "scheme-content";
+        case root.paletteExpressive:
+            return "scheme-expressive";
+        case root.paletteFidelity:
+            return "scheme-fidelity";
+        case root.paletteFruitSalad:
+            return "scheme-fruit-salad";
+        default:
+            return "scheme-tonal-spot";
+        }
+    }
+
     function setMode(value): bool {
         return SettingsService.setValue("appearance", "mode", value);
+    }
+
+    function setPaletteStyle(value): bool {
+        return SettingsService.setValue("appearance", "paletteStyle", value);
     }
 
     function setLightStart(value): bool {

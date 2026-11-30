@@ -31,6 +31,7 @@ class MatugenRunnerTest : public QObject
 
 private slots:
     void streamsOutputBeforeReloadWorkFinishes();
+    void forwardsSchemeType();
     void appliesBackgroundCpuPriority();
 };
 
@@ -51,7 +52,8 @@ void MatugenRunnerTest::streamsOutputBeforeReloadWorkFinishes()
     QVERIFY(runner.generate(program,
                             QStringLiteral("/tmp/wallpaper.png"),
                             QStringLiteral("/tmp/matugen.toml"),
-                            QStringLiteral("wallpaper-request")));
+                            QStringLiteral("wallpaper-request"),
+                            QStringLiteral("scheme-tonal-spot")));
     QTRY_VERIFY_WITH_TIMEOUT(!outputSpy.isEmpty(), 1000);
     QVERIFY(runner.running());
     QCOMPARE(outputSpy.constFirst().at(0).toString(), QStringLiteral("wallpaper-request"));
@@ -61,6 +63,30 @@ void MatugenRunnerTest::streamsOutputBeforeReloadWorkFinishes()
     QCOMPARE(finishedSpy.constFirst().at(0).toString(), QStringLiteral("wallpaper-request"));
     QCOMPARE(finishedSpy.constFirst().at(1).toInt(), 0);
     QVERIFY(!runner.running());
+}
+
+void MatugenRunnerTest::forwardsSchemeType()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString program = createProgram(
+        directory.path(),
+        "printf '%s\\n' \"$@\"\n");
+    QVERIFY(!program.isEmpty());
+
+    MatugenRunner runner;
+    QSignalSpy finishedSpy(&runner, &MatugenRunner::finished);
+    QVERIFY(runner.generate(program,
+                            QStringLiteral("/tmp/wallpaper.png"),
+                            QStringLiteral("/tmp/matugen.toml"),
+                            QStringLiteral("scheme-request"),
+                            QStringLiteral("scheme-vibrant")));
+
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.size(), 1, 2000);
+    QCOMPARE(finishedSpy.constFirst().at(1).toInt(), 0);
+    const QString output = finishedSpy.constFirst().at(2).toString();
+    QVERIFY(output.contains(QStringLiteral("--type")));
+    QVERIFY(output.contains(QStringLiteral("scheme-vibrant")));
 }
 
 void MatugenRunnerTest::appliesBackgroundCpuPriority()
@@ -78,7 +104,8 @@ void MatugenRunnerTest::appliesBackgroundCpuPriority()
     QVERIFY(runner.generate(program,
                             QStringLiteral("/tmp/wallpaper.png"),
                             QStringLiteral("/tmp/matugen.toml"),
-                            QStringLiteral("priority-request")));
+                            QStringLiteral("priority-request"),
+                            QStringLiteral("scheme-tonal-spot")));
 
     QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.size(), 1, 2000);
     QCOMPARE(finishedSpy.constFirst().at(1).toInt(), 0);

@@ -22,7 +22,8 @@ public:
     Q_INVOKABLE bool generate(const QString &program,
                               const QString &imagePath,
                               const QString &configPath,
-                              const QString &requestId);
+                              const QString &requestId,
+                              const QString &schemeType);
 
 signals:
     void runningChanged();

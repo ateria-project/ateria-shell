@@ -44,7 +44,8 @@ bool MatugenRunner::running() const
 bool MatugenRunner::generate(const QString &program,
                              const QString &imagePath,
                              const QString &configPath,
-                             const QString &requestId)
+                             const QString &requestId,
+                             const QString &schemeType)
 {
     if (m_active || program.isEmpty() || imagePath.isEmpty()
         || configPath.isEmpty() || requestId.isEmpty()) {
@@ -57,15 +58,16 @@ bool MatugenRunner::generate(const QString &program,
     m_active = true;
 
     m_process.setProgram(program);
-    m_process.setArguments({QStringLiteral("image"),
-                            imagePath,
-                            QStringLiteral("--config"),
-                            configPath,
-                            QStringLiteral("--source-color-index"),
-                            QStringLiteral("0"),
-                            QStringLiteral("--json"),
-                            QStringLiteral("hex"),
-                            QStringLiteral("--quiet")});
+    QStringList arguments;
+    if (!schemeType.isEmpty())
+        arguments << QStringLiteral("--type") << schemeType;
+    arguments << QStringLiteral("image")
+              << imagePath
+              << QStringLiteral("--config") << configPath
+              << QStringLiteral("--source-color-index") << QStringLiteral("0")
+              << QStringLiteral("--json") << QStringLiteral("hex")
+              << QStringLiteral("--quiet");
+    m_process.setArguments(arguments);
     m_process.start();
     updateRunning();
     return true;
