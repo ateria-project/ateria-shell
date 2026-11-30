@@ -235,7 +235,7 @@ Rectangle {
     implicitWidth: root.isActive ? root.activeImplicitWidth : 0
     implicitHeight: 28
     radius: Metrics.radiusFull
-    color: Theme.scheme.surfaceContainer
+    color: Theme.pillRest
     opacity: 1
     clip: true
 
@@ -374,7 +374,7 @@ Rectangle {
         width: root.artworkSize
         height: root.artworkSize
         radius: Metrics.radiusFull
-        color: Theme.scheme.surfaceContainerHighest
+        color: Theme.fieldSurface
         border.width: 1
         border.color: Theme.scheme.outlineVariant
         contentUnderBorder: true

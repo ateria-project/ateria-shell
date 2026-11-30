@@ -143,7 +143,7 @@ PanelWindow {
                 id: barSurface
 
                 anchors.fill: parent
-                color: Theme.scheme.surface
+                color: Theme.barSurface
                 transform: Translate {
                     id: barSurfaceSlide
                 }

@@ -4,8 +4,8 @@ import qs.theme
 Rectangle {
     id: root
 
-    radius: 16
-    color: Theme.scheme.surfaceContainer
+    radius: Theme.panelRadius
+    color: Theme.panelSurface
     antialiasing: true
 
     Rectangle {

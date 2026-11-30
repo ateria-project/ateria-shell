@@ -135,6 +135,62 @@ QtObject {
     // Active semantic roles
     readonly property var scheme: darkMode ? darkScheme : lightScheme
 
+    // Semantic surface tokens. Call sites should prefer these over raw M3
+    // roles so the shell's surface hierarchy can be retuned in one place.
+    readonly property color barSurface: theme.scheme.surface
+    readonly property color panelSurface: theme.scheme.surfaceContainer
+    readonly property color cardSurface: theme.scheme.surfaceContainerHigh
+    readonly property color fieldSurface: theme.scheme.surfaceContainerHighest
+    readonly property color pillRest: theme.scheme.surfaceContainer
+    readonly property color pillRaised: theme.scheme.surfaceContainerHigh
+    readonly property color subtext: theme.scheme.onSurfaceVariant
+
+    // Widget accent style. Giving each bar module its own accent keeps the bar
+    // from reading as one repeated selection color.
+    readonly property string widgetAccentMuted: "muted"
+    readonly property string widgetAccentCategorized: "categorized"
+    readonly property string widgetAccentSoft: "soft"
+    readonly property string widgetAccentStyle: AppearanceSettings.widgetAccentStyle
+
+    readonly property var widgetAccentRoles: ({
+            "launcher": "primary",
+            "wallpaper": "secondary",
+            "clipboard": "tertiary",
+            "clock": "secondary",
+            "media": "tertiary",
+            "notifications": "tertiary",
+            "status": "primary",
+            "workspaces": "primary",
+            "windows": "tertiary"
+        })
+
+    function accentRoleFor(name) {
+        return theme.widgetAccentRoles[String(name)] ?? "primary";
+    }
+
+    // Fill and content colors for an active widget. Muted keeps the previous
+    // single secondary-container look; Categorized uses the accent itself;
+    // Soft uses the matching container role.
+    function accentFill(name) {
+        if (theme.widgetAccentStyle === theme.widgetAccentMuted)
+            return theme.scheme.secondaryContainer;
+
+        const role = theme.accentRoleFor(name);
+        if (theme.widgetAccentStyle === theme.widgetAccentSoft)
+            return theme.scheme[role + "Container"];
+        return theme.scheme[role];
+    }
+
+    function accentContent(name) {
+        if (theme.widgetAccentStyle === theme.widgetAccentMuted)
+            return theme.scheme.onSecondaryContainer;
+
+        const role = theme.accentRoleFor(name);
+        const suffix = theme.widgetAccentStyle === theme.widgetAccentSoft ? "Container" : "";
+        const capitalized = role.charAt(0).toUpperCase() + role.slice(1);
+        return theme.scheme["on" + capitalized + suffix];
+    }
+
     function setGeneratedSchemes(light, dark) {
         generatedLightScheme = light;
         generatedDarkScheme = dark;

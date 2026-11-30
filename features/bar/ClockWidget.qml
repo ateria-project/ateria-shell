@@ -43,15 +43,15 @@ AbstractButton {
     background: Rectangle {
         radius: Metrics.radiusFull
         color: SurfaceController.calendarOpen
-            ? Theme.scheme.secondaryContainer
+            ? Theme.accentFill("clock")
             : ((root.hovered || root.down || root.visualFocus || root.showBackgroundPill)
-                ? Theme.scheme.surfaceContainer
+                ? Theme.pillRest
                 : "transparent")
 
         Rectangle {
             anchors.fill: parent
             radius: parent.radius
-            color: SurfaceController.calendarOpen ? Theme.scheme.onSecondaryContainer : Theme.scheme.onSurface
+            color: SurfaceController.calendarOpen ? Theme.accentContent("clock") : Theme.scheme.onSurface
             opacity: (root.down || SurfaceController.calendarOpen) ? 0.12 : root.hovered ? 0.08 : root.visualFocus ? 0.12 : 0
 
             Behavior on opacity {
@@ -77,7 +77,7 @@ AbstractButton {
             id: label
             anchors.centerIn: parent
             text: ClockFormat.format(clock.date, root.clockOptions)
-            color: SurfaceController.calendarOpen ? Theme.scheme.onSecondaryContainer : Theme.scheme.onSurface
+            color: SurfaceController.calendarOpen ? Theme.accentContent("clock") : Theme.scheme.onSurface
             font.features: ({ "tnum": BarSettings.clockTabularNumbers ? 1 : 0 })
             font.pixelSize: 14
             font.weight: Font.DemiBold

@@ -22,12 +22,12 @@ AbstractButton {
 
     background: Rectangle {
         radius: Metrics.radiusSm
-        color: SurfaceController.wallpaperSwitcherOpen ? Theme.scheme.secondaryContainer : "transparent"
+        color: SurfaceController.wallpaperSwitcherOpen ? Theme.accentFill("wallpaper") : "transparent"
 
         Rectangle {
             anchors.fill: parent
             radius: parent.radius
-            color: SurfaceController.wallpaperSwitcherOpen ? Theme.scheme.onSecondaryContainer : Theme.scheme.onSurface
+            color: SurfaceController.wallpaperSwitcherOpen ? Theme.accentContent("wallpaper") : Theme.scheme.onSurface
             opacity: root.down ? Theme.statePressedOpacity : root.hovered ? Theme.stateHoverOpacity : root.visualFocus ? Theme.stateFocusOpacity : 0
         }
 
@@ -36,7 +36,7 @@ AbstractButton {
     contentItem: M3Icon {
         name: "wallpaper"
         size: 20
-        color: SurfaceController.wallpaperSwitcherOpen ? Theme.scheme.onSecondaryContainer : Theme.scheme.onSurface
+        color: SurfaceController.wallpaperSwitcherOpen ? Theme.accentContent("wallpaper") : Theme.scheme.onSurface
         opacity: 0.95
     }
 

@@ -25,8 +25,8 @@ Item {
         anchors.fill: parent
         radius: Metrics.radiusFull
         color: pointer.containsMouse || pointer.pressed
-            ? Theme.scheme.surfaceContainerHigh
-            : Theme.scheme.surfaceContainer
+            ? Theme.pillRaised
+            : Theme.pillRest
 
         Behavior on color {
             ColorAnimation { duration: Motion.durationShort }

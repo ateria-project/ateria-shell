@@ -66,7 +66,7 @@ Item {
             width: layoutInfo?.width ?? 0
             height: root.barHeight
             radius: Metrics.radiusFull
-            color: Theme.scheme.surfaceContainer
+            color: Theme.pillRest
 
             Behavior on x {
                 enabled: !Motion.reducedMotion
@@ -104,7 +104,7 @@ Item {
             radius: Metrics.radiusSm
             color: Boolean(root.activeWindowLayout?.windowData?.urgent)
                 ? Theme.scheme.errorContainer
-                : (root.useAppIcons ? Theme.scheme.surfaceContainerHighest : Theme.scheme.secondaryContainer)
+                : (root.useAppIcons ? Theme.fieldSurface : Theme.accentFill("windows"))
 
             Behavior on color {
                 enabled: !Motion.reducedMotion
@@ -176,7 +176,9 @@ Item {
                             Rectangle {
                                 anchors.fill: parent
                                 radius: Metrics.radiusFull
-                                color: workspaceRow.active ? Theme.scheme.primary : (workspaceRow.occupied ? Theme.scheme.surfaceContainerHigh : "transparent")
+                                color: workspaceRow.active
+                                    ? (workspaceRow.urgent ? Theme.scheme.error : Theme.accentFill("workspaces"))
+                                    : (workspaceRow.occupied ? Theme.pillRaised : "transparent")
 
                                 Behavior on color {
                                     enabled: !Motion.reducedMotion
@@ -207,7 +209,9 @@ Item {
 
                                 anchors.centerIn: parent
                                 text: String(workspaceRow.workspaceIndex)
-                                color: workspaceRow.active ? (workspaceRow.urgent ? Theme.scheme.onError : Theme.scheme.onPrimary) : (workspaceRow.urgent ? Theme.scheme.error : Theme.scheme.onSurfaceVariant)
+                                color: workspaceRow.active
+                                    ? (workspaceRow.urgent ? Theme.scheme.onError : Theme.accentContent("workspaces"))
+                                    : (workspaceRow.urgent ? Theme.scheme.error : Theme.scheme.onSurfaceVariant)
                                 opacity: workspaceRow.active ? 1 : (workspaceRow.occupied ? 0.85 : 0.6)
                                 scale: workspaceRow.active ? 1 : 0.82
                                 font.family: Typography.monoFamily

@@ -24,6 +24,12 @@ QtObject {
     readonly property string paletteFidelity: "fidelity"
     readonly property string paletteFruitSalad: "fruitSalad"
 
+    // Widget accent styles. Muted keeps one selection color; Categorized gives
+    // each bar module its own accent; Soft uses container-strength accents.
+    readonly property string accentMuted: "muted"
+    readonly property string accentCategorized: "categorized"
+    readonly property string accentSoft: "soft"
+
     readonly property var schema: ({
             "mode": {
                 type: "enum",
@@ -54,6 +60,19 @@ QtObject {
                 description: qsTr("Sets how much of the wallpaper's color Matugen keeps. Tonal spot is calm and neutral, while Vibrant, Expressive and Fruit salad give active widgets and indicators bolder accents. Changing it regenerates the palette."),
                 group: "appearance",
                 order: 12
+            },
+            "widgetAccentStyle": {
+                type: "enum",
+                defaultValue: root.accentCategorized,
+                options: [
+                    { id: root.accentMuted, label: qsTr("Muted") },
+                    { id: root.accentCategorized, label: qsTr("Categorized") },
+                    { id: root.accentSoft, label: qsTr("Soft") }
+                ],
+                label: qsTr("Widget accents"),
+                description: qsTr("Colors active bar widgets by role. Muted uses one neutral selection color; Categorized gives each widget a primary, secondary or tertiary accent; Soft uses the matching container colors instead of full-strength accents."),
+                group: "appearance",
+                order: 13
             },
             "lightStart": {
                 type: "string",
@@ -93,6 +112,7 @@ QtObject {
 
     readonly property string mode: SettingsService.value("appearance", "mode") ?? root.darkMode
     readonly property string paletteStyle: SettingsService.value("appearance", "paletteStyle") ?? root.paletteTonalSpot
+    readonly property string widgetAccentStyle: SettingsService.value("appearance", "widgetAccentStyle") ?? root.accentCategorized
     readonly property string lightStart: SettingsService.value("appearance", "lightStart") ?? root.defaultLightStart
     readonly property string darkStart: SettingsService.value("appearance", "darkStart") ?? root.defaultDarkStart
     readonly property bool reducedMotion: SettingsService.value("appearance", "reducedMotion") ?? false
@@ -122,6 +142,10 @@ QtObject {
 
     function setPaletteStyle(value): bool {
         return SettingsService.setValue("appearance", "paletteStyle", value);
+    }
+
+    function setWidgetAccentStyle(value): bool {
+        return SettingsService.setValue("appearance", "widgetAccentStyle", value);
     }
 
     function setLightStart(value): bool {

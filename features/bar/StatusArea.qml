@@ -15,7 +15,10 @@ AbstractButton {
     property bool hasBattery: false
     property bool recording: false
     readonly property bool active: SurfaceController.quickSettingsOpen && SurfaceController.quickSettingsScreen === root.screen
-    readonly property color iconColor: root.active ? Theme.scheme.onSecondaryContainer : Theme.scheme.onSurface
+    readonly property color iconColor: root.active ? Theme.accentContent("status") : Theme.scheme.onSurface
+    // Alerts use the error role at rest, but must follow the accent's content
+    // color when the pill is filled so they stay legible.
+    readonly property color alertColor: root.active ? root.iconColor : Theme.scheme.error
 
     onClicked: SurfaceController.toggleQuickSettings(root.screen)
     focusPolicy: Qt.StrongFocus
@@ -30,7 +33,7 @@ AbstractButton {
 
     background: Rectangle {
         radius: Metrics.radiusFull
-        color: root.active ? Theme.scheme.secondaryContainer : Theme.scheme.surfaceContainer
+        color: root.active ? Theme.accentFill("status") : Theme.pillRest
 
         Rectangle {
             anchors.fill: parent
@@ -90,7 +93,7 @@ AbstractButton {
             weight: 500
             grade: 0
             filled: false
-            color: PowerService.critical ? Theme.scheme.error : root.iconColor
+            color: PowerService.critical ? root.alertColor : root.iconColor
         }
 
         M3Icon {
@@ -104,7 +107,7 @@ AbstractButton {
             weight: 500
             grade: 0
             filled: true
-            color: Theme.scheme.error
+            color: root.alertColor
 
             SequentialAnimation on opacity {
                 running: root.recording && recordIcon.visible && !Motion.reducedMotion
@@ -130,7 +133,7 @@ AbstractButton {
             anchors.verticalCenter: parent.verticalCenter
             visible: root.recording
             text: ScreenRecorderService.elapsedText
-            color: Theme.scheme.error
+            color: root.alertColor
             // Tabular figures keep the timer from nudging the bar as the
             // seconds change.
             font.features: ({ "tnum": 1 })

@@ -24,7 +24,7 @@ Rectangle {
     implicitWidth: root.items.length * root.cellWidth
     implicitHeight: root.barHeight
     radius: Metrics.radiusSm
-    color: Theme.scheme.surfaceContainer
+    color: Theme.pillRest
 
     Connections {
         target: DesktopEntries
@@ -52,7 +52,7 @@ Rectangle {
         Rectangle {
             anchors.fill: parent
             radius: Metrics.radiusSm
-            color: activeIndicator.urgent ? Theme.scheme.errorContainer : root.useAppIcons ? Theme.scheme.surfaceContainerHighest : Theme.scheme.secondaryContainer
+            color: activeIndicator.urgent ? Theme.scheme.errorContainer : root.useAppIcons ? Theme.fieldSurface : Theme.accentFill("windows")
 
             Behavior on color {
                 enabled: !Motion.reducedMotion

@@ -25,7 +25,7 @@ Rectangle {
     implicitWidth: root.items.length * root.cellWidth
     implicitHeight: root.barHeight
     radius: Metrics.radiusFull
-    color: Theme.scheme.surfaceContainer
+    color: Theme.pillRest
 
     HoverHandler {
         id: workspaceHover
@@ -61,7 +61,7 @@ Rectangle {
                         : 0
                     height: root.indicatorSize
                     radius: Metrics.radiusFull
-                    color: Theme.scheme.surfaceContainerHigh
+                    color: Theme.pillRaised
                     opacity: occupiedCell.occupied ? 1 : 0
 
                     Behavior on x {
@@ -109,7 +109,7 @@ Rectangle {
         Rectangle {
             anchors.fill: parent
             radius: Metrics.radiusFull
-            color: activeIndicator.urgent ? Theme.scheme.error : Theme.scheme.primary
+            color: activeIndicator.urgent ? Theme.scheme.error : Theme.accentFill("workspaces")
 
             Behavior on color {
                 enabled: !Motion.reducedMotion
@@ -159,7 +159,7 @@ Rectangle {
 
                         anchors.centerIn: parent
                         text: String(control.workspaceIndex)
-                        color: control.active ? (control.urgent ? Theme.scheme.onError : Theme.scheme.onPrimary) : (control.urgent ? Theme.scheme.error : Theme.scheme.onSurfaceVariant)
+                        color: control.active ? (control.urgent ? Theme.scheme.onError : Theme.accentContent("workspaces")) : (control.urgent ? Theme.scheme.error : Theme.scheme.onSurfaceVariant)
                         opacity: control.active ? 1 : (root.showWorkspaceNumbers ? (control.occupied ? 0.85 : 0.6) : 0)
                         visible: opacity > 0
                         scale: control.active || root.showWorkspaceNumbers ? 1 : 0.72

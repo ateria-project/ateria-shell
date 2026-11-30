@@ -11,7 +11,7 @@ Item {
     property real progress: 0
     property bool indeterminate: false
     property color color: Theme.scheme.primary
-    property color trackColor: Theme.scheme.primaryContainer
+    property color trackColor: Theme.scheme.secondaryContainer
     property string accessibleName: indeterminate
         ? qsTr("In progress")
         : qsTr("%1% complete").arg(Math.round(Math.max(0, Math.min(1, progress)) * 100))

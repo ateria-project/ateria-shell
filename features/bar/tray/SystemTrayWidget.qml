@@ -47,7 +47,7 @@ Rectangle {
     // it instantaneous: the collapsed toggle would otherwise disappear.
     visible: root.hasItems || (!Motion.reducedMotion && trayWidthAnimation.running)
     radius: Metrics.radiusFull
-    color: Theme.scheme.surfaceContainer
+    color: Theme.pillRest
     clip: true
 
     onExpandedChanged: {

@@ -172,6 +172,8 @@ Matugen derives the shell's Material 3 palette from the selected wallpaper and w
 
 **Settings → Appearance → Palette style** controls how much of the wallpaper's color the palette keeps: Tonal spot (calm Material default), Vibrant, Content, Expressive, Fidelity, or Fruit salad. Changing it regenerates the palette immediately and updates the terminal and compositor presets too.
 
+**Settings → Appearance → Widget accents** controls how active bar widgets are colored. Muted keeps one neutral selection color; Categorized gives each widget its own primary, secondary or tertiary accent; Soft uses the matching container colors for a quieter result.
+
 Weather uses Open-Meteo and needs no API key. Leave the location empty for IP-based detection, or set a city in **Settings → Weather**.
 
 ---

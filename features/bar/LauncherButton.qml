@@ -17,12 +17,12 @@ AbstractButton {
 
     background: Rectangle {
         radius: Metrics.radiusSm
-        color: SurfaceController.launcherOpen ? Theme.scheme.secondaryContainer : "transparent"
+        color: SurfaceController.launcherOpen ? Theme.accentFill("launcher") : "transparent"
 
         Rectangle {
             anchors.fill: parent
             radius: parent.radius
-            color: SurfaceController.launcherOpen ? Theme.scheme.onSecondaryContainer : Theme.scheme.onSurface
+            color: SurfaceController.launcherOpen ? Theme.accentContent("launcher") : Theme.scheme.onSurface
             opacity: root.down ? Theme.statePressedOpacity : root.hovered ? Theme.stateHoverOpacity : root.visualFocus ? Theme.stateFocusOpacity : 0
         }
     }
@@ -30,7 +30,7 @@ AbstractButton {
     contentItem: LauncherIcon {
         mode: BarSettings.launcherIcon
         customIcon: BarSettings.launcherCustomIcon
-        color: SurfaceController.launcherOpen ? Theme.scheme.onSecondaryContainer : Theme.scheme.onSurface
+        color: SurfaceController.launcherOpen ? Theme.accentContent("launcher") : Theme.scheme.onSurface
         iconSize: 20
     }
 

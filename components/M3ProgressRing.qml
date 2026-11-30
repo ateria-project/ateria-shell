@@ -9,7 +9,7 @@ Item {
     property real progress: 0
     property bool indeterminate: false
     property color color: Theme.scheme.primary
-    property color trackColor: Theme.scheme.primaryContainer
+    property color trackColor: Theme.scheme.secondaryContainer
     property real indicatorSize: 40
     property real indicatorInset: 4
     property real trackThickness: 4

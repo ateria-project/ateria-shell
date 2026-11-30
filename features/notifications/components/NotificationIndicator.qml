@@ -13,7 +13,7 @@ AbstractButton {
     readonly property string displayedCount: root.notificationCount > 99 ? "99+" : String(root.notificationCount)
     readonly property bool doNotDisturb: NotificationService.doNotDisturb
     readonly property bool active: SurfaceController.notificationPanelOpen && SurfaceController.notificationPanelScreen === root.screen
-    readonly property color contentColor: root.active ? Theme.scheme.onSecondaryContainer : Theme.scheme.onSurface
+    readonly property color contentColor: root.active ? Theme.accentContent("notifications") : Theme.scheme.onSurface
 
     implicitWidth: 44
     implicitHeight: 28
@@ -30,7 +30,7 @@ AbstractButton {
 
     background: Rectangle {
         radius: Metrics.radiusFull
-        color: root.active ? Theme.scheme.secondaryContainer : Theme.scheme.surfaceContainer
+        color: root.active ? Theme.accentFill("notifications") : Theme.pillRest
 
         Rectangle {
             anchors.fill: parent

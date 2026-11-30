@@ -101,7 +101,11 @@ AbstractButton {
             anchors.centerIn: parent
             visible: !appIcon.visible
             text: root.initial
-            color: root.urgent ? Theme.scheme.onErrorContainer : root.active ? Theme.scheme.onSecondaryContainer : Theme.scheme.onSurface
+            color: root.urgent
+                ? Theme.scheme.onErrorContainer
+                : root.active && !root.useAppIcons
+                    ? Theme.accentContent("windows")
+                    : Theme.scheme.onSurface
             opacity: root.active ? 1 : 0.85
             scale: root.active ? 1 : 0.88
             font.pixelSize: 14
