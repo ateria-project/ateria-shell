@@ -2,6 +2,7 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
+import qs.platform.network
 import qs.platform.settings
 import qs.theme
 import "FrogImages.js" as FrogImages
@@ -76,7 +77,8 @@ QtObject {
     property string resolvedFor: ""
     property int requestToken: 0
     property var activeRequest: null
-    property int retryDelayMinutes: 5
+    property var activeRequestFailure: null
+    property int retryDelayMinutes: 2
     property real autoResolvedAt: 0
 
     function conditionFor(code): string {
@@ -135,6 +137,32 @@ QtObject {
     function cancelRequest() {
         const request = root.activeRequest;
         root.activeRequest = null;
+        root.activeRequestFailure = null;
+        root.requestWatchdog.stop();
+        if (request) {
+            try {
+                request.abort();
+            } catch (error) {
+                // The request already finished.
+            }
+        }
+    }
+
+    // Qt's XMLHttpRequest timeout should fire, but a stuck name lookup or a
+    // network that disappeared mid-request can leave it pending indefinitely.
+    // Without this watchdog the shell would never reach finishFailure() and
+    // therefore never schedule a retry.
+    function handleRequestWatchdog() {
+        const failure = root.activeRequestFailure;
+        const request = root.activeRequest;
+        if (failure === null) {
+            if (root.loading)
+                root.finishFailure(qsTr("Weather request timed out"));
+            return;
+        }
+
+        // Let completeFailure clear the active request and stop the watchdog.
+        failure(qsTr("Weather request timed out"));
         if (request) {
             try {
                 request.abort();
@@ -152,8 +180,13 @@ QtObject {
             if (settled)
                 return;
             settled = true;
-            if (root.activeRequest === xhr)
-                root.activeRequest = null;
+            // A cancelled or superseded request must not start fallback work
+            // for a refresh that is no longer current.
+            if (root.activeRequest !== xhr)
+                return;
+            root.activeRequest = null;
+            root.activeRequestFailure = null;
+            root.requestWatchdog.stop();
             onFailure(message);
         }
 
@@ -161,8 +194,11 @@ QtObject {
             if (settled)
                 return;
             settled = true;
-            if (root.activeRequest === xhr)
-                root.activeRequest = null;
+            if (root.activeRequest !== xhr)
+                return;
+            root.activeRequest = null;
+            root.activeRequestFailure = null;
+            root.requestWatchdog.stop();
             onSuccess(data);
         }
 
@@ -190,6 +226,8 @@ QtObject {
         xhr.timeout = 20000;
         xhr.open("GET", url);
         root.activeRequest = xhr;
+        root.activeRequestFailure = completeFailure;
+        root.requestWatchdog.restart();
         xhr.send();
     }
 
@@ -198,6 +236,18 @@ QtObject {
             return;
 
         root.refreshDebounce.restart();
+    }
+
+    // NetworkManager becomes reachable some time after the shell starts, and
+    // connections can come back long after an initial request failed. Do not
+    // wait for the normal backoff/refresh interval in that case: reset the
+    // backoff and retry as soon as connectivity is restored.
+    function networkRecovered() {
+        if (!root.enabled)
+            return;
+
+        root.retryDelayMinutes = 2;
+        root.scheduleRefresh();
     }
 
     function refresh() {
@@ -433,7 +483,7 @@ QtObject {
             root.hasData = true;
             root.loading = false;
             root.lastError = "";
-            root.retryDelayMinutes = 5;
+            root.retryDelayMinutes = 2;
             root.retryTimer.stop();
         }, function(message) {
             if (token !== root.requestToken)
@@ -448,9 +498,11 @@ QtObject {
         if (!root.enabled)
             return;
 
-        // Back off instead of retrying every few minutes while offline.
+        // Back off instead of retrying every few seconds while offline. The
+        // cap stays short enough that weather also recovers if the shell never
+        // sees a NetworkManager connectivity event.
         root.retryTimer.interval = root.retryDelayMinutes * 60000;
-        root.retryDelayMinutes = Math.min(30, root.retryDelayMinutes * 2);
+        root.retryDelayMinutes = Math.min(5, root.retryDelayMinutes * 2);
         root.retryTimer.restart();
     }
 
@@ -478,6 +530,14 @@ QtObject {
         onTriggered: root.refresh()
     }
 
+    property Timer requestWatchdog: Timer {
+        // Slightly longer than the XHR timeout so a working timeout still
+        // produces its own, more specific error message first.
+        interval: 25000
+        repeat: false
+        onTriggered: root.handleRequestWatchdog()
+    }
+
     property Connections weatherSettingsConnections: Connections {
         target: WeatherSettings
 
@@ -489,7 +549,7 @@ QtObject {
                 root.cancelRequest();
                 root.refreshDebounce.stop();
                 root.loading = false;
-                root.retryDelayMinutes = 5;
+                root.retryDelayMinutes = 2;
                 root.refreshTimer.stop();
                 root.retryTimer.stop();
             }
@@ -519,6 +579,24 @@ QtObject {
         function onRefreshMinutesChanged() {
             if (root.enabled)
                 root.refreshTimer.restart();
+        }
+    }
+
+    property Connections networkConnections: Connections {
+        target: NetworkService
+
+        // `hasInternet` flips only after NetworkManager's connectivity check
+        // confirms a route, while `connected` also covers networks where that
+        // check is unavailable. Listen to both and let the refresh debounce
+        // coalesce the events.
+        function onHasInternetChanged() {
+            if (NetworkService.hasInternet)
+                root.networkRecovered();
+        }
+
+        function onConnectedChanged() {
+            if (NetworkService.connected)
+                root.networkRecovered();
         }
     }
 

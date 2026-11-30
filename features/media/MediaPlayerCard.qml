@@ -6,6 +6,7 @@ import QtQuick.Shapes
 import QtQuick.Window
 import Quickshell.Widgets
 import qs.components
+import qs.platform.network
 import qs.platform.power
 import qs.theme
 
@@ -273,6 +274,11 @@ Item {
             property string appliedTrackKey: ""
             property string requestedUrl: ""
             property string retriedUrl: ""
+            // Remote artwork can fail while the shell is offline. Remember the
+            // failed URL so a connectivity change can reload it even though
+            // MPRIS never publishes new metadata in that case.
+            property string failedUrl: ""
+            property int failureCount: 0
 
             readonly property bool hasReadyImage: artworkA.status === Image.Ready
                 || artworkB.status === Image.Ready
@@ -314,25 +320,64 @@ Item {
 
                 artworkLayer.incomingSlot = -1;
                 artworkLayer.activeSlot = slot;
+                artworkLayer.failedUrl = "";
+                artworkLayer.failureCount = 0;
+                artworkRetryTimer.stop();
                 artworkClearTimer.restart();
             }
 
-            // A decode can fail while the player is still writing its artwork
-            // file (or on a transient network error). Retry once per URL so a
-            // single failure does not leave the previous cover on screen.
-            function retry(slot, source) {
-                if (artworkLayer.incomingSlot !== slot || source.length === 0)
-                    return;
-                // Ignore a failure for artwork that has already been replaced.
-                if (source !== artworkLayer.requestedUrl)
-                    return;
-                if (artworkLayer.retriedUrl === source)
-                    return;
-
-                artworkLayer.retriedUrl = source;
+            function reload(slot, source) {
                 const image = artworkLayer.imageFor(slot);
                 image.source = "";
                 image.source = source;
+            }
+
+            // A decode can fail while the player is still writing its artwork
+            // file (or on a transient network error). Retry local artwork once
+            // immediately; remote artwork gets an immediate attempt and then a
+            // backoff timer that survives until the connection returns.
+            function retry(slot, source) {
+                const value = String(source || "");
+                if (artworkLayer.incomingSlot !== slot || value.length === 0)
+                    return;
+                // Ignore a failure for artwork that has already been replaced.
+                if (value !== artworkLayer.requestedUrl)
+                    return;
+
+                if (artworkLayer.retriedUrl !== value) {
+                    artworkLayer.retriedUrl = value;
+                    artworkLayer.reload(slot, value);
+                    return;
+                }
+
+                artworkLayer.failedUrl = value;
+                if (!/^https?:\/\//i.test(value))
+                    return;
+
+                const exponent = Math.min(artworkLayer.failureCount, 6);
+                artworkRetryTimer.interval = Math.min(60000, 2000 * Math.pow(2, exponent));
+                artworkLayer.failureCount += 1;
+                artworkRetryTimer.restart();
+            }
+
+            function retryNow(resetBackoff) {
+                const source = String(artworkLayer.url || "");
+                if (source.length === 0 || artworkLayer.failedUrl !== source)
+                    return;
+                if (!/^https?:\/\//i.test(source))
+                    return;
+
+                artworkRetryTimer.stop();
+                if (resetBackoff === true)
+                    artworkLayer.failureCount = 0;
+                // Clear first so a second connectivity signal for the same
+                // event does not start another load while this one decodes.
+                artworkLayer.failedUrl = "";
+                const slot = artworkLayer.incomingSlot >= 0
+                    ? artworkLayer.incomingSlot
+                    : (artworkLayer.activeSlot === 0 ? 1 : 0);
+                artworkLayer.incomingSlot = slot;
+                artworkLayer.reload(slot, source);
             }
 
             // A change to either the track key or the artwork URL means the
@@ -350,6 +395,9 @@ Item {
                 if (source.length === 0) {
                     artworkLayer.appliedTrackKey = trackKey;
                     artworkLayer.requestedUrl = "";
+                    artworkLayer.failedUrl = "";
+                    artworkLayer.failureCount = 0;
+                    artworkRetryTimer.stop();
                     artworkLayer.setSource("");
                     return;
                 }
@@ -360,6 +408,9 @@ Item {
                 artworkLayer.appliedTrackKey = trackKey;
                 artworkLayer.requestedUrl = source;
                 artworkLayer.retriedUrl = "";
+                artworkLayer.failedUrl = "";
+                artworkLayer.failureCount = 0;
+                artworkRetryTimer.stop();
                 // Reload the cover when the track changed even if the player
                 // reports the same URL, since its file content may be new.
                 artworkLayer.setSource(source, trackChanged);
@@ -381,6 +432,28 @@ Item {
                 function onTrackKeyChanged() {
                     artworkLayer.scheduleSync();
                 }
+            }
+
+            Connections {
+                target: NetworkService
+
+                function onHasInternetChanged() {
+                    if (NetworkService.hasInternet)
+                        artworkLayer.retryNow(true);
+                }
+
+                function onConnectedChanged() {
+                    if (NetworkService.connected)
+                        artworkLayer.retryNow(true);
+                }
+            }
+
+            Timer {
+                id: artworkRetryTimer
+
+                interval: 2000
+                repeat: false
+                onTriggered: artworkLayer.retryNow(false)
             }
 
             Image {

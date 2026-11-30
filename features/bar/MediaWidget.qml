@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell.Widgets
 import qs.components
 import qs.platform.media
+import qs.platform.network
 import qs.platform.power
 import qs.theme
 
@@ -44,6 +45,11 @@ Rectangle {
     property string pendingArtworkRotationKey: ""
     property string rotatedArtworkKey: ""
     property bool initialMarqueeActive: false
+    // Keep the failed remote URL so the widget can reload it when the network
+    // returns without waiting for MPRIS to publish a new track.
+    property string failedArtworkUrl: ""
+    property string retriedArtworkUrl: ""
+    property int artworkFailureCount: 0
 
     readonly property bool isActive: MprisService.available && (!MediaSettings.hideWhenInactive || !root.inactiveHidden)
     readonly property real activeImplicitWidth: root.fixedContentWidth + root.fittedTextWidth
@@ -83,9 +89,70 @@ Rectangle {
 
         const trackChanged = trackKey !== root.artworkTrackKey;
         root.artworkTrackKey = trackKey;
+        root.failedArtworkUrl = "";
+        root.retriedArtworkUrl = "";
+        root.artworkFailureCount = 0;
+        artworkRetryTimer.stop();
         // Reload the cover when the track changed even if the player reports
         // the same URL, since its file content may be new.
         root.updateArtwork(source, trackChanged);
+    }
+
+    function artworkLoaded(slot: int) {
+        if (root.pendingArtworkSlot === slot)
+            root.activatePendingArtwork();
+
+        if (root.activeArtworkSlot !== slot)
+            return;
+
+        root.failedArtworkUrl = "";
+        root.retriedArtworkUrl = "";
+        root.artworkFailureCount = 0;
+        artworkRetryTimer.stop();
+    }
+
+    function artworkFailed(slot: int, source: string) {
+        const value = String(source || "");
+        if (root.pendingArtworkSlot === slot)
+            root.activatePendingArtwork();
+
+        // Ignore an old slot finishing after the current artwork changed.
+        if (root.activeArtworkSlot !== slot || value !== root.requestedArtworkUrl)
+            return;
+
+        // Local files can fail while the player is still writing them. Retry
+        // those once immediately; remote artwork uses the shared backoff so it
+        // also recovers after the shell starts without a connection.
+        const remote = /^https?:\/\//i.test(value);
+        if (!remote) {
+            if (root.retriedArtworkUrl !== value) {
+                root.retriedArtworkUrl = value;
+                root.updateArtwork(value, true);
+            }
+            return;
+        }
+
+        root.failedArtworkUrl = value;
+        const exponent = Math.min(root.artworkFailureCount, 6);
+        artworkRetryTimer.interval = Math.min(60000, 2000 * Math.pow(2, exponent));
+        root.artworkFailureCount += 1;
+        artworkRetryTimer.restart();
+    }
+
+    function retryArtworkNow(resetBackoff: bool) {
+        const source = String(MprisService.artworkUrl || "");
+        if (source.length === 0 || root.failedArtworkUrl !== source)
+            return;
+        if (!/^https?:\/\//i.test(source))
+            return;
+
+        artworkRetryTimer.stop();
+        if (resetBackoff)
+            root.artworkFailureCount = 0;
+        // Clear first so a second connectivity signal for the same event does
+        // not start another load while this one is still decoding.
+        root.failedArtworkUrl = "";
+        root.updateArtwork(source, true);
     }
 
     function updateArtwork(source: string, forceReload: bool) {
@@ -296,6 +363,28 @@ Rectangle {
         }
     }
 
+    Connections {
+        target: NetworkService
+
+        function onHasInternetChanged() {
+            if (NetworkService.hasInternet)
+                root.retryArtworkNow(true);
+        }
+
+        function onConnectedChanged() {
+            if (NetworkService.connected)
+                root.retryArtworkNow(true);
+        }
+    }
+
+    Timer {
+        id: artworkRetryTimer
+
+        interval: 2000
+        repeat: false
+        onTriggered: root.retryArtworkNow(false)
+    }
+
     Behavior on implicitWidth {
         NumberAnimation {
             id: mediaWidthAnimation
@@ -447,8 +536,10 @@ Rectangle {
                 cache: false
                 fillMode: Image.PreserveAspectCrop
                 onStatusChanged: {
-                    if (root.pendingArtworkSlot === 0 && (status === Image.Ready || status === Image.Error))
-                        root.activatePendingArtwork();
+                    if (status === Image.Ready)
+                        root.artworkLoaded(0);
+                    else if (status === Image.Error)
+                        root.artworkFailed(0, source);
                 }
             }
 
@@ -463,8 +554,10 @@ Rectangle {
                 cache: false
                 fillMode: Image.PreserveAspectCrop
                 onStatusChanged: {
-                    if (root.pendingArtworkSlot === 1 && (status === Image.Ready || status === Image.Error))
-                        root.activatePendingArtwork();
+                    if (status === Image.Ready)
+                        root.artworkLoaded(1);
+                    else if (status === Image.Error)
+                        root.artworkFailed(1, source);
                 }
             }
         }
