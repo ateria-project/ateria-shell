@@ -18,9 +18,23 @@ ClippingRectangle {
     readonly property string artworkSource: root.active ? WeatherService.displayFrogImage : ""
     readonly property int artworkDay: WeatherService.selectedDay
 
+    // Daytime scenes are drawn with dark text, but some artwork (notably
+    // thunderstorms) still ships a dark sky. Lift those skies so the text
+    // keeps a readable contrast instead of sinking into the backdrop.
+    readonly property color sceneSkyColor: WeatherService.displayFrogSkyColor
+    readonly property real sceneSkyLuminance: {
+        const sky = root.sceneSkyColor;
+        return 0.2126 * sky.r + 0.7152 * sky.g + 0.0722 * sky.b;
+    }
+    readonly property real skyLift: root.lightScene ? Math.max(0, Math.min(0.3, 0.55 - root.sceneSkyLuminance)) : 0
+    readonly property color liftColor: Qt.rgba(Math.min(1, root.sceneSkyColor.r + root.skyLift),
+                                               Math.min(1, root.sceneSkyColor.g + root.skyLift),
+                                               Math.min(1, root.sceneSkyColor.b + root.skyLift),
+                                               root.sceneSkyColor.a)
+
     implicitHeight: contentLayout.implicitHeight + root.sceneHeight + Metrics.spacingLg
     radius: Metrics.radiusLg
-    color: WeatherService.displayFrogSkyColor
+    color: root.liftColor
 
     onArtworkSourceChanged: artworkTransition.restart()
     onArtworkDayChanged: artworkTransition.restart()
@@ -83,7 +97,15 @@ ClippingRectangle {
         blur: 1.0
         blurMax: 48
         saturation: 0.0
-        brightness: 0.0
+        brightness: root.skyLift
+
+        Behavior on brightness {
+            NumberAnimation {
+                duration: Motion.durationExpressiveSlowEffects
+                easing.type: Motion.easingExpressiveSlowEffects
+                easing.bezierCurve: Motion.expressiveSlowEffectsCurve
+            }
+        }
     }
 
     Item {
