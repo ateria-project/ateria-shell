@@ -202,81 +202,118 @@ M3Panel {
                     id: powerMenu
 
                     x: 0
-                    y: -implicitHeight - Metrics.spacingXs
+                    y: -implicitHeight - Metrics.spacingSm
                     width: 176
                     height: implicitHeight
-                    implicitHeight: powerMenuContent.implicitHeight + topPadding + bottomPadding
-                    padding: Metrics.spacingXs
+                    implicitHeight: powerMenuCard.implicitHeight
+                    padding: 0
                     modal: true
                     dim: false
                     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
-                    enter: Transition {
-                        NumberAnimation { duration: 0 }
-                    }
-
+                    // The popup's own enter transition finalizes with a
+                    // reposition() call, which nudged the card by a pixel when
+                    // the animation ended. Let the popup open immediately and
+                    // animate the card through Behaviors instead, so positioning
+                    // settles at the start (while it is still nearly invisible)
+                    // rather than after the animation.
                     exit: Transition {
-                        NumberAnimation { duration: 0 }
+                        PauseAnimation {
+                            duration: Motion.durationShort
+                        }
                     }
 
-                    background: Rectangle {
-                        radius: Metrics.radiusSm
-                        color: Theme.scheme.surfaceContainerHigh
-                    }
+                    background: Item {}
 
-                    contentItem: ColumnLayout {
-                        id: powerMenuContent
+                    contentItem: Item {
+                        id: powerMenuCard
 
-                        spacing: 0
+                        implicitHeight: powerMenuContent.implicitHeight + 2 * Metrics.spacingXs
+                        transformOrigin: Item.BottomLeft
+                        opacity: powerMenu.opened ? 1 : 0
+                        scale: powerMenu.opened ? 1 : 0.92
 
-                        PowerMenuItem {
-                            label: "Lock"
-                            menuIcon: "lock"
-                            onActivated: {
-                                powerMenu.close();
-                                PowerService.lock();
+                        Behavior on opacity {
+                            NumberAnimation {
+                                duration: Motion.durationShort
+                                easing.type: Easing.OutCubic
                             }
-                            Layout.fillWidth: true
                         }
 
-                        PowerMenuItem {
-                            label: "Suspend"
-                            menuIcon: "bedtime"
-                            onActivated: {
-                                powerMenu.close();
-                                PowerService.suspend();
-                            }
-                            Layout.fillWidth: true
-                        }
+                        Behavior on scale {
+                            enabled: !Motion.reducedMotion
 
-                        PowerMenuItem {
-                            label: "Reboot"
-                            menuIcon: "restart_alt"
-                            onActivated: {
-                                powerMenu.close();
-                                PowerService.reboot();
+                            NumberAnimation {
+                                duration: Motion.durationExpressiveFastSpatial
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: Motion.expressiveGentleSpatialCurve
                             }
-                            Layout.fillWidth: true
                         }
 
                         Rectangle {
-                            Layout.fillWidth: true
-                            Layout.topMargin: 2
-                            Layout.bottomMargin: 2
-                            Layout.preferredHeight: 1
-                            color: Theme.scheme.outlineVariant
-                            opacity: 0.5
+                            anchors.fill: parent
+                            radius: Metrics.radiusSm
+                            color: Theme.scheme.surfaceContainerHigh
                         }
 
-                        PowerMenuItem {
-                            label: "Shutdown"
-                            menuIcon: "power_settings_new"
-                            itemColor: Theme.scheme.error
-                            onActivated: {
-                                powerMenu.close();
-                                PowerService.shutdown();
+                        ColumnLayout {
+                            id: powerMenuContent
+
+                            anchors {
+                                fill: parent
+                                margins: Metrics.spacingXs
                             }
-                            Layout.fillWidth: true
+                            spacing: 0
+
+                            PowerMenuItem {
+                                label: "Lock"
+                                menuIcon: "lock"
+                                onActivated: {
+                                    powerMenu.close();
+                                    PowerService.lock();
+                                }
+                                Layout.fillWidth: true
+                            }
+
+                            PowerMenuItem {
+                                label: "Suspend"
+                                menuIcon: "bedtime"
+                                onActivated: {
+                                    powerMenu.close();
+                                    PowerService.suspend();
+                                }
+                                Layout.fillWidth: true
+                            }
+
+                            PowerMenuItem {
+                                label: "Reboot"
+                                menuIcon: "restart_alt"
+                                onActivated: {
+                                    powerMenu.close();
+                                    PowerService.reboot();
+                                }
+                                Layout.fillWidth: true
+                            }
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.topMargin: 2
+                                Layout.bottomMargin: 2
+                                Layout.preferredHeight: 1
+                                color: Theme.scheme.outlineVariant
+                                opacity: 0.5
+                            }
+
+                            PowerMenuItem {
+                                label: "Shutdown"
+                                menuIcon: "power_settings_new"
+                                itemColor: Theme.scheme.error
+                                onActivated: {
+                                    powerMenu.close();
+                                    PowerService.shutdown();
+                                }
+                                Layout.fillWidth: true
+                            }
                         }
                     }
                 }
