@@ -4,6 +4,7 @@ import Quickshell
 import qs.components
 import qs.shell
 import qs.theme
+import "ClockFormat.js" as ClockFormat
 
 AbstractButton {
     id: root
@@ -12,6 +13,20 @@ AbstractButton {
 
     // Keeps the background pill visible at rest, matching the status area.
     property bool showBackgroundPill: false
+
+    readonly property var clockOptions: ({
+            "showDate": BarSettings.clockShowDate,
+            "dateOrder": BarSettings.clockDateOrder,
+            "showWeekday": BarSettings.clockShowWeekday,
+            "weekdayStyle": BarSettings.clockWeekdayStyle,
+            "showDay": BarSettings.clockShowDay,
+            "showMonth": BarSettings.clockShowMonth,
+            "monthStyle": BarSettings.clockMonthStyle,
+            "showYear": BarSettings.clockShowYear,
+            "format24Hour": BarSettings.clockFormat === BarSettings.clockFormat24h,
+            "showSeconds": BarSettings.clockShowSeconds,
+            "dateTimeSeparator": BarSettings.clockDateSeparator
+        })
 
     implicitWidth: label.implicitWidth + 24
     implicitHeight: 28
@@ -61,8 +76,9 @@ AbstractButton {
         M3Text {
             id: label
             anchors.centerIn: parent
-            text: Qt.formatDateTime(clock.date, "ddd, d MMMM   •   h:mm AP")
+            text: ClockFormat.format(clock.date, root.clockOptions)
             color: SurfaceController.calendarOpen ? Theme.scheme.onSecondaryContainer : Theme.scheme.onSurface
+            font.features: ({ "tnum": BarSettings.clockTabularNumbers ? 1 : 0 })
             font.pixelSize: 14
             font.weight: Font.DemiBold
         }
@@ -71,7 +87,7 @@ AbstractButton {
     SystemClock {
         id: clock
 
-        precision: SystemClock.Minutes
+        precision: BarSettings.clockShowSeconds ? SystemClock.Seconds : SystemClock.Minutes
     }
 
     Behavior on scale {

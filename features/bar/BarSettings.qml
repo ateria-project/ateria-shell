@@ -9,6 +9,17 @@ QtObject {
     readonly property string topPosition: "top"
     readonly property string bottomPosition: "bottom"
 
+    readonly property string clockFormat12h: "12h"
+    readonly property string clockFormat24h: "24h"
+    readonly property string dateOrderDayMonth: "dayMonth"
+    readonly property string dateOrderMonthDay: "monthDay"
+    readonly property string dateOrderYearMonthDay: "yearMonthDay"
+    readonly property string weekdayStyleShort: "short"
+    readonly property string weekdayStyleLong: "long"
+    readonly property string monthStyleLong: "long"
+    readonly property string monthStyleShort: "short"
+    readonly property string monthStyleNumeric: "numeric"
+
     readonly property var schema: ({
             "position": {
                 type: "enum",
@@ -77,6 +88,121 @@ QtObject {
                 description: qsTr("Keeps a background pill behind the date and time, like the status area."),
                 group: "bar",
                 order: 30
+            },
+            "clockFormat": {
+                type: "enum",
+                defaultValue: root.clockFormat12h,
+                options: [
+                    { id: root.clockFormat12h, label: qsTr("12-hour (AM/PM)") },
+                    { id: root.clockFormat24h, label: qsTr("24-hour") }
+                ],
+                label: qsTr("Time format"),
+                description: qsTr("Switches between 12-hour time with AM/PM and 24-hour time."),
+                group: "clock",
+                order: 40
+            },
+            "clockTabularNumbers": {
+                type: "bool",
+                defaultValue: false,
+                label: qsTr("Tabular numbers"),
+                description: qsTr("Uses fixed-width digits so the clock does not shift as the time changes. Requires a font with OpenType tabular number support."),
+                group: "clock",
+                order: 42
+            },
+            "clockShowSeconds": {
+                type: "bool",
+                defaultValue: false,
+                label: qsTr("Show seconds"),
+                description: qsTr("Adds seconds to the clock and updates it every second."),
+                group: "clock",
+                order: 45
+            },
+            "clockShowDate": {
+                type: "bool",
+                defaultValue: true,
+                label: qsTr("Show date"),
+                description: qsTr("Displays the date next to the time."),
+                group: "clock",
+                order: 50
+            },
+            "clockDateOrder": {
+                type: "enum",
+                defaultValue: root.dateOrderDayMonth,
+                options: [
+                    { id: root.dateOrderDayMonth, label: qsTr("Day month") },
+                    { id: root.dateOrderMonthDay, label: qsTr("Month day") },
+                    { id: root.dateOrderYearMonthDay, label: qsTr("Year month day (ISO)") }
+                ],
+                label: qsTr("Date order"),
+                description: qsTr("Arranges the date parts. Year month day uses an ISO-style numeric layout."),
+                group: "clock",
+                order: 55
+            },
+            "clockShowWeekday": {
+                type: "bool",
+                defaultValue: true,
+                label: qsTr("Show weekday"),
+                description: qsTr("Includes the day of the week in the date."),
+                group: "clock",
+                order: 60
+            },
+            "clockWeekdayStyle": {
+                type: "enum",
+                defaultValue: root.weekdayStyleShort,
+                options: [
+                    { id: root.weekdayStyleShort, label: qsTr("Short (Mon)") },
+                    { id: root.weekdayStyleLong, label: qsTr("Full (Monday)") }
+                ],
+                label: qsTr("Weekday style"),
+                description: qsTr("Uses either the abbreviated or full weekday name."),
+                group: "clock",
+                order: 65
+            },
+            "clockShowDay": {
+                type: "bool",
+                defaultValue: true,
+                label: qsTr("Show day"),
+                description: qsTr("Includes the day of the month in the date."),
+                group: "clock",
+                order: 70
+            },
+            "clockShowMonth": {
+                type: "bool",
+                defaultValue: true,
+                label: qsTr("Show month"),
+                description: qsTr("Includes the month in the date."),
+                group: "clock",
+                order: 75
+            },
+            "clockMonthStyle": {
+                type: "enum",
+                defaultValue: root.monthStyleLong,
+                options: [
+                    { id: root.monthStyleLong, label: qsTr("Full (November)") },
+                    { id: root.monthStyleShort, label: qsTr("Short (Nov)") },
+                    { id: root.monthStyleNumeric, label: qsTr("Numeric (11)") }
+                ],
+                label: qsTr("Month style"),
+                description: qsTr("Uses the full month name, an abbreviation, or a number."),
+                group: "clock",
+                order: 80
+            },
+            "clockShowYear": {
+                type: "bool",
+                defaultValue: false,
+                label: qsTr("Show year"),
+                description: qsTr("Includes the year in the date."),
+                group: "clock",
+                order: 85
+            },
+            "clockDateSeparator": {
+                type: "string",
+                defaultValue: "   •   ",
+                placeholder: "   •   ",
+                label: qsTr("Date and time separator"),
+                description: qsTr("Text shown between the date and the time. Leave empty for a single space."),
+                group: "clock",
+                order: 90
             }
         })
 
@@ -89,6 +215,18 @@ QtObject {
     readonly property bool useAppIcons: SettingsService.value("bar", "useAppIcons")
     readonly property bool systemTrayExpanded: SettingsService.value("bar", "systemTrayExpanded")
     readonly property bool showClockBackground: SettingsService.value("bar", "showClockBackground")
+    readonly property string clockFormat: SettingsService.value("bar", "clockFormat") ?? root.clockFormat12h
+    readonly property bool clockTabularNumbers: SettingsService.value("bar", "clockTabularNumbers") ?? false
+    readonly property bool clockShowSeconds: SettingsService.value("bar", "clockShowSeconds") ?? false
+    readonly property bool clockShowDate: SettingsService.value("bar", "clockShowDate") ?? true
+    readonly property string clockDateOrder: SettingsService.value("bar", "clockDateOrder") ?? root.dateOrderDayMonth
+    readonly property bool clockShowWeekday: SettingsService.value("bar", "clockShowWeekday") ?? true
+    readonly property string clockWeekdayStyle: SettingsService.value("bar", "clockWeekdayStyle") ?? root.weekdayStyleShort
+    readonly property bool clockShowDay: SettingsService.value("bar", "clockShowDay") ?? true
+    readonly property bool clockShowMonth: SettingsService.value("bar", "clockShowMonth") ?? true
+    readonly property string clockMonthStyle: SettingsService.value("bar", "clockMonthStyle") ?? root.monthStyleLong
+    readonly property bool clockShowYear: SettingsService.value("bar", "clockShowYear") ?? false
+    readonly property string clockDateSeparator: String(SettingsService.value("bar", "clockDateSeparator") ?? "   •   ")
 
     function setPosition(value) {
         return SettingsService.setValue("bar", "position", value);
