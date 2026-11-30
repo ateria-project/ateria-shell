@@ -59,6 +59,7 @@ Item {
                     top: parent.top
                 }
                 title: String(root.category.title ?? root.namespaceName)
+                topRightCornerRadius: Theme.panelRadius
             }
 
             Rectangle {

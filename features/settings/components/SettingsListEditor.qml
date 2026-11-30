@@ -137,6 +137,7 @@ Item {
             top: parent.top
         }
         title: String(root.definition.label ?? root.settingName)
+        topRightCornerRadius: Theme.panelRadius
         backVisible: true
         saveVisible: true
         saveEnabled: root.hasChanges

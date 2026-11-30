@@ -16,7 +16,7 @@ TransientPanelWindow {
     readonly property int panelWidth: 960
     readonly property int panelHeight: 720
     readonly property int sidebarWidth: 300
-    readonly property int panelRadius: 16
+    readonly property int panelRadius: Theme.panelRadius
     property string currentNamespace: ""
 
     function showCategory(namespaceName: string) {

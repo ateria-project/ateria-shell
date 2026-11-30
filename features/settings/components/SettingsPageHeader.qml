@@ -12,11 +12,13 @@ Rectangle {
     property bool backVisible: false
     property bool saveVisible: false
     property bool saveEnabled: false
+    property int topRightCornerRadius: 0
 
     signal backRequested
     signal saveRequested
 
     implicitHeight: 80
+    topRightRadius: root.topRightCornerRadius
     color: Theme.scheme.surfaceContainer
 
     RowLayout {

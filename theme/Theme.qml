@@ -20,6 +20,7 @@ QtObject {
     readonly property real disabledContentOpacity: 0.38
 
     // ChromeOS-style panel edge treatment.
+    readonly property int panelRadius: 16
     readonly property int panelBorderWidth: 1
     readonly property int panelInnerBorderInset: 1
 
