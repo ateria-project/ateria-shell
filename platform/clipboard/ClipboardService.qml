@@ -4,6 +4,7 @@ import QtQuick
 import QtCore
 import Quickshell
 import Quickshell.Io
+import Ateria.Clipboard
 import "ClipboardParser.js" as ClipboardParser
 
 Singleton {
@@ -45,6 +46,7 @@ Singleton {
             return;
 
         root.viewActive = nextActive;
+        ClipboardThumbnails.setActive(nextActive);
         if (nextActive && (root.historyDirty || !root.available)) {
             root.refresh();
         } else {
@@ -252,6 +254,7 @@ Singleton {
             }
 
             root.entries = [];
+            ClipboardThumbnails.clear();
             root.historyCleared();
             if (root.viewActive)
                 root.refresh();

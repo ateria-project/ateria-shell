@@ -16,9 +16,7 @@ TransientPanelWindow {
 
     property real clipboardWidth: 450
     property int maximumVisibleEntries: 5
-    property int entryRowHeight: 56
-    property real lastPointerSceneX: NaN
-    property real lastPointerSceneY: NaN
+    property int entryRowHeight: 72
 
     open: SurfaceController.clipboardOpen
     targetScreen: SurfaceController.clipboardScreen
@@ -54,40 +52,12 @@ TransientPanelWindow {
         root.closeClipboard();
     }
 
-    function updateSelectionFromPointer(panelPosition, scenePosition) {
-        const currentSceneX = Number(scenePosition.x);
-        const currentSceneY = Number(scenePosition.y);
-        const pointerPositionKnown = Number.isFinite(root.lastPointerSceneX) && Number.isFinite(root.lastPointerSceneY);
-        const pointerMoved = pointerPositionKnown && (root.lastPointerSceneX !== currentSceneX || root.lastPointerSceneY !== currentSceneY);
-        root.lastPointerSceneX = currentSceneX;
-        root.lastPointerSceneY = currentSceneY;
-
-        if (!pointerMoved || !entriesView.visible || entriesView.moving)
-            return;
-
-        const entriesPosition = entriesView.mapFromItem(panelSurface, panelPosition);
-        if (!entriesView.contains(entriesPosition))
-            return;
-
-        const hoveredIndex = entriesView.indexAt(entriesPosition.x + entriesView.contentX, entriesPosition.y + entriesView.contentY);
-        if (hoveredIndex >= 0)
-            controller.currentIndex = hoveredIndex;
-    }
-
-    function resetEntriesScroll() {
-        entriesView.cancelFlick();
-        entriesView.positionViewAtBeginning();
-        entriesView.contentY = entriesView.originY;
-    }
-
     onOpenChanged: {
         ClipboardService.setViewActive(root.open);
-        root.lastPointerSceneX = NaN;
-        root.lastPointerSceneY = NaN;
-        root.resetEntriesScroll();
 
         if (root.open) {
             controller.resetSelection();
+            entriesView.positionViewAtBeginning();
             searchField.forceActiveFocus(Qt.PopupFocusReason);
         }
     }
@@ -118,13 +88,6 @@ TransientPanelWindow {
 
         Behavior on height {
             PanelResizeAnimation { id: panelHeightAnimation }
-        }
-
-        HoverHandler {
-            id: pointerSelectionHandler
-
-            enabled: root.open
-            onPointChanged: root.updateSelectionFromPointer(pointerSelectionHandler.point.position, pointerSelectionHandler.point.scenePosition)
         }
 
         ColumnLayout {
@@ -208,20 +171,30 @@ TransientPanelWindow {
             ListView {
                 id: entriesView
 
-                readonly property real naturalHeight: count > 0 ? count * root.entryRowHeight + Math.max(0, count - 1) * spacing : 0
-                readonly property real maximumViewportHeight: root.maximumVisibleEntries * root.entryRowHeight + Math.max(0, root.maximumVisibleEntries - 1) * spacing
+                // Every row is the same height. This keeps the view's content
+                // height exact and avoids measuring delegates while scrolling.
+                readonly property int visibleCount: Math.min(entriesView.count,
+                                                             root.maximumVisibleEntries)
 
                 Layout.fillWidth: true
-                Layout.preferredHeight: visible ? Math.min(entriesView.naturalHeight, entriesView.maximumViewportHeight) : 0
-                visible: controller.results.length > 0
+                Layout.preferredHeight: visible
+                    ? visibleCount * root.entryRowHeight
+                        + Math.max(0, visibleCount - 1) * Metrics.spacingXs
+                    : 0
+                visible: entriesView.count > 0
                 model: controller.results
                 spacing: Metrics.spacingXs
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 currentIndex: controller.currentIndex
                 reuseItems: true
-                cacheBuffer: entriesView.maximumViewportHeight
-                onModelChanged: root.resetEntriesScroll()
+                cacheBuffer: entriesView.height
+                onModelChanged: entriesView.positionViewAtBeginning()
+
+                ScrollBar.vertical: M3ScrollBar {
+                    policy: entriesView.contentHeight > entriesView.height
+                        ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
+                }
 
                 delegate: ClipboardEntry {
                     required property int index
@@ -231,6 +204,11 @@ TransientPanelWindow {
                     height: root.entryRowHeight
                     entry: modelData
                     selected: index === controller.currentIndex
+
+                    onHoveredChanged: {
+                        if (hovered)
+                            controller.currentIndex = index;
+                    }
                     onClicked: root.copyEntry(modelData)
                 }
             }
