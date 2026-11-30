@@ -64,6 +64,7 @@ Item {
         root.exitStarted = false;
 
         backdrop.opacity = 0;
+        clock.opacity = 0;
         passwordField.opacity = 0;
     }
 
@@ -151,13 +152,36 @@ Item {
         }
     }
 
-    LockPasswordField {
-        id: passwordField
+    Item {
+        id: lockStack
 
-        anchors.centerIn: parent
-        uiScale: root.uiScale
-        centerWidth: root.fieldWidth
-        opacity: 0
+        x: Math.round((parent.width - width) / 2)
+        y: Math.round((parent.height - height) / 2)
+        width: Math.max(clock.implicitWidth, passwordField.implicitWidth)
+        height: clock.implicitHeight + Math.round(112 * root.uiScale) + passwordField.implicitHeight
+
+        LockClock {
+            id: clock
+
+            anchors {
+                top: parent.top
+                horizontalCenter: parent.horizontalCenter
+            }
+            uiScale: root.uiScale
+            opacity: 0
+        }
+
+        LockPasswordField {
+            id: passwordField
+
+            anchors {
+                bottom: parent.bottom
+                horizontalCenter: parent.horizontalCenter
+            }
+            uiScale: root.uiScale
+            centerWidth: root.fieldWidth
+            opacity: 0
+        }
     }
 
     // Never promise crash recovery when no external locker is installed.
@@ -200,6 +224,14 @@ Item {
             duration: Motion.scaledDuration(220)
             easing.type: Easing.OutCubic
         }
+
+        NumberAnimation {
+            target: clock
+            property: "opacity"
+            to: 1
+            duration: Motion.scaledDuration(260)
+            easing.type: Easing.OutCubic
+        }
     }
 
     SequentialAnimation {
@@ -210,12 +242,22 @@ Item {
             duration: Motion.scaledDuration(320)
         }
 
-        NumberAnimation {
-            target: passwordField
-            property: "opacity"
-            to: 0
-            duration: Motion.scaledDuration(170)
-            easing.type: Easing.InCubic
+        ParallelAnimation {
+            NumberAnimation {
+                target: passwordField
+                property: "opacity"
+                to: 0
+                duration: Motion.scaledDuration(170)
+                easing.type: Easing.InCubic
+            }
+
+            NumberAnimation {
+                target: clock
+                property: "opacity"
+                to: 0
+                duration: Motion.scaledDuration(170)
+                easing.type: Easing.InCubic
+            }
         }
 
         // Release the compositor lock on the exact frame the UI is gone. The
