@@ -28,7 +28,10 @@ TransientPanelWindow {
     readonly property real footerSpacing: Metrics.spacingSm * root.footerReveal
     readonly property real maximumViewportHeight: Math.max(root.minimumViewportHeight, root.maximumPanelHeight - Metrics.spacingMd * 2 - root.footerHeight - root.footerSpacing)
     readonly property real emptyViewportHeight: Math.max(root.minimumViewportHeight, emptyState.implicitHeight + Metrics.spacingLg * 2)
-    readonly property real contentViewportHeight: NotificationService.hasNonTransientNotifications ? Math.min(Math.max(root.minimumViewportHeight, notificationViewport.contentHeight), root.maximumViewportHeight) : root.emptyViewportHeight
+    // Keep the empty-state height as the floor even while notifications are
+    // being dismissed. Otherwise the viewport collapses to the shrinking card
+    // height first, then jumps back up when the empty state replaces the list.
+    readonly property real contentViewportHeight: NotificationService.hasNonTransientNotifications ? Math.min(Math.max(root.emptyViewportHeight, notificationViewport.contentHeight), root.maximumViewportHeight) : root.emptyViewportHeight
     readonly property real naturalPanelHeight: root.contentViewportHeight + root.footerHeight + root.footerSpacing + Metrics.spacingMd * 2
     readonly property real targetPanelHeight: Math.min(root.panelHeight > 0 ? root.panelHeight : root.naturalPanelHeight, root.maximumPanelHeight)
 
