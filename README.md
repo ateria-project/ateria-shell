@@ -1,6 +1,18 @@
 # Ateria Shell
 
 A Material 3 desktop shell for [Niri](https://github.com/YaLTeR/niri), built with QML and native Qt 6 modules on top of [Quickshell](https://quickshell.org/).
+</br>
+
+<table width="100%">
+  <tr>
+    <td width="50%"><a href="docs/showcase/calendar.webp"><img src="docs/showcase/calendar.webp" width="100%" alt="Calendar panel with events" /></a></td>
+    <td width="50%"><a href="docs/showcase/launcher.webp"><img src="docs/showcase/launcher.webp" width="100%" alt="Application launcher" /></a></td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="docs/showcase/wallpaper.webp"><img src="docs/showcase/wallpaper.webp" width="100%" alt="Wallpaper with audio visualizer" /></a></td>
+    <td width="50%"><a href="docs/showcase/quick-settings.webp"><img src="docs/showcase/quick-settings.webp" width="100%" alt="Quick settings panel" /></a></td>
+  </tr>
+</table>
 
 ---
 
