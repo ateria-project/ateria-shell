@@ -13,10 +13,17 @@ if [ -z "$qsb" ]; then
     fi
 fi
 
+qsb_qt6=0
+if "$qsb" --help 2>&1 | grep -q -- '--qt6'; then
+    qsb_qt6=1
+fi
+
 status=0
 for fragment in "$shader_dir"/*.frag; do
     [ -e "$fragment" ] || continue
-    if ! "$qsb" --qt6 -o "$fragment.qsb" "$fragment"; then
+    set -- -o "$fragment.qsb" "$fragment"
+    [ "$qsb_qt6" -eq 0 ] || set -- --qt6 "$@"
+    if ! "$qsb" "$@"; then
         printf 'Could not compile %s\n' "$fragment" >&2
         status=1
     fi
