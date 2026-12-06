@@ -48,6 +48,11 @@ Singleton {
     property bool _cavaStopping: false
     property int _failureCount: 0
 
+    function scheduleConfigWrite(): void {
+        if (root._readyToWrite)
+            configDebounce.restart();
+    }
+
     function stopCava(): void {
         if (!cavaProcess.running && !root._cavaStopping)
             return;
@@ -61,16 +66,20 @@ Singleton {
     }
 
     function scheduleRetry(): void {
-        if (root.activeSurfaces <= 0 || root._failureCount >= 5)
+        if (root.activeSurfaces <= 0)
             return;
 
-        root._failureCount += 1;
-        retryTimer.interval = Math.min(30000, 1000 * Math.pow(2, root._failureCount - 1));
+        // Keep retrying while the visualizer is wanted. A slow or transiently
+        // broken capture should recover without restarting the shell.
+        root._failureCount = Math.min(6, root._failureCount + 1);
+        retryTimer.interval = Math.min(30000,
+            1000 * Math.pow(2, root._failureCount - 1));
         retryTimer.restart();
     }
 
     function writeConfig(): void {
         // A settings change is also an explicit retry request.
+        configDebounce.stop();
         root._failureCount = 0;
         root.failed = false;
         retryTimer.stop();
@@ -165,13 +174,42 @@ Singleton {
             cavaProcess.running = true;
     }
 
-    onBarCountChanged: if (root._readyToWrite) root.writeConfig()
-    onRefreshRateChanged: if (root._readyToWrite) root.writeConfig()
-    onPresetIdChanged: if (root._readyToWrite) root.writeConfig()
+    onBarCountChanged: root.scheduleConfigWrite()
+    onRefreshRateChanged: root.scheduleConfigWrite()
+    onPresetIdChanged: root.scheduleConfigWrite()
 
     Component.onCompleted: {
         root._readyToWrite = true;
         root.writeConfig();
+    }
+
+    // Coalesce slider changes into one write/restart.
+    Timer {
+        id: configDebounce
+
+        interval: 150
+        repeat: false
+        onTriggered: root.writeConfig()
+    }
+
+    // Cava normally exits on SIGTERM. Do not let a wedged process hold the
+    // service in its stopping state forever.
+    Timer {
+        id: stopKillTimer
+
+        interval: 2000
+        repeat: false
+        running: root._cavaStopping
+        onTriggered: {
+            if (cavaProcess.running) {
+                cavaProcess.signal(9);
+                return;
+            }
+
+            // The process is already gone; clear a missed exit callback.
+            root._cavaStopping = false;
+            root.sync();
+        }
     }
 
     // A dedicated writer avoids sharing the read state with anything else and
@@ -249,9 +287,10 @@ Singleton {
         running: root.activeSurfaces > 0 && cavaProcess.running
 
         // PipeWire can suspend a capture stream across a lock or resume,
-        // leaving Cava alive but silent. Restart it when frames stop arriving.
+        // leaving Cava alive but silent. The longer grace period also gives
+        // slow devices time to produce their first frame after a restart.
         onTriggered: {
-            if (Date.now() - root.spectrum.lastFrameAt > 2500)
+            if (Date.now() - root.spectrum.lastFrameAt > 15000)
                 root.restart();
         }
     }
