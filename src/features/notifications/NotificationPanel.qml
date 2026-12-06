@@ -110,10 +110,7 @@ TransientPanelWindow {
         id: panelSurface
 
         x: root.panelX
-        anchors {
-            top: parent.top
-            topMargin: 6
-        }
+        y: root.panelY(panelSurface.height, 6)
         width: root.panelWidth
         // Card geometry already advances frame by frame. Following it directly
         // avoids a second animation that continually retargets and lags behind.
@@ -260,7 +257,7 @@ TransientPanelWindow {
         id: panelTransition
 
         target: panelSurface.presentationItem
-        hiddenOffsetY: -(panelSurface.height + panelSurface.anchors.topMargin + 5)
+        hiddenOffsetY: root.verticalSlideOffset(panelSurface.height, 6)
         onTransitionFinished: generation => root.completeTransition(generation)
     }
 }

@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import qs.src.services.bar
 
 // Stable host for a transient layer-shell surface. `open` is requested state;
 // `mounted` is actual window/content lifetime. Motion attaches to the
@@ -25,6 +26,30 @@ PanelWindow {
         ? root.width : (root.screen ? root.screen.width : 0)
     readonly property real surfaceHeight: root.height > 0
         ? root.height : (root.screen ? root.screen.height : 0)
+    readonly property bool opensFromBottom: BarSettings.barAtBottom
+    readonly property int panelEdgeMargin: 6
+    readonly property int panelSlideOverlap: 5
+
+    function panelY(contentHeight, topMargin): real {
+        const top = Number(topMargin);
+        const margin = root.opensFromBottom
+            ? root.panelEdgeMargin
+            : (isFinite(top) && top >= 0 ? top : root.panelEdgeMargin);
+        if (!root.opensFromBottom)
+            return margin;
+        return root.surfaceHeight - Math.max(0, Number(contentHeight) || 0)
+            - root.panelEdgeMargin;
+    }
+
+    function verticalSlideOffset(contentHeight, topMargin): real {
+        const top = Number(topMargin);
+        const margin = root.opensFromBottom
+            ? root.panelEdgeMargin
+            : (isFinite(top) && top >= 0 ? top : root.panelEdgeMargin);
+        const travel = Math.max(0, Number(contentHeight) || 0)
+            + margin + root.panelSlideOverlap;
+        return root.opensFromBottom ? travel : -travel;
+    }
 
     signal transitionRequested(bool entering, int generation)
     signal fullyOpened()

@@ -25,6 +25,8 @@ TransientPanelWindow {
     // Keep the media card mounted across page changes so switching pages does
     // not tear down the player or reset its interaction state.
     readonly property bool mediaCardVisible: MprisService.available
+    readonly property real mediaSlideHeight: root.mediaCardVisible
+        ? root.mediaCardGap + mediaCardHost.height : 0
 
     open: SurfaceController.quickSettingsOpen
     targetScreen: SurfaceController.quickSettingsScreen
@@ -127,10 +129,7 @@ TransientPanelWindow {
         id: panelViewport
 
         x: root.panelX
-        anchors {
-            top: parent.top
-            topMargin: 6
-        }
+        y: root.panelY(panelViewport.height, 6)
         width: root.targetPanelWidth
         height: root.targetPanelHeight
         // Keep page content inside the panel even before the rounded mask
@@ -184,10 +183,9 @@ TransientPanelWindow {
         id: mediaCardHost
 
         x: root.panelX
-        anchors {
-            top: parent.top
-        }
-        anchors.topMargin: panelViewport.anchors.topMargin + panelViewport.height + root.mediaCardGap
+        y: root.opensFromBottom
+            ? panelViewport.y - root.mediaCardGap - mediaCardHost.height
+            : panelViewport.y + panelViewport.height + root.mediaCardGap
         width: panelViewport.width
         height: mediaCard.implicitHeight
         visible: root.mediaCardVisible
@@ -231,8 +229,8 @@ TransientPanelWindow {
         id: panelTransition
 
         target: panelPresentation
-        hiddenOffsetY: -(panelViewport.height + panelViewport.anchors.topMargin + 5
-            + (root.mediaCardVisible ? root.mediaCardGap + mediaCardHost.height : 0))
+        hiddenOffsetY: root.verticalSlideOffset(
+            panelViewport.height + root.mediaSlideHeight, 6)
         onTransitionFinished: generation => root.completeTransition(generation)
     }
 

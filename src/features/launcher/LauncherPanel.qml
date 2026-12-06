@@ -144,10 +144,7 @@ TransientPanelWindow {
         id: panelSurface
 
         x: root.panelX
-        anchors {
-            top: parent.top
-            topMargin: 6
-        }
+        y: root.panelY(panelSurface.height, 6)
         width: Math.min(root.launcherWidth, Math.max(0, root.width - Metrics.spacingXl * 2))
         height: launcherContent.implicitHeight + Metrics.spacingLg * 2
         radius: 16
@@ -270,7 +267,7 @@ TransientPanelWindow {
         id: panelTransition
 
         target: panelSurface.presentationItem
-        hiddenOffsetY: -(panelSurface.height + panelSurface.anchors.topMargin + 5)
+        hiddenOffsetY: root.verticalSlideOffset(panelSurface.height, 6)
         onTransitionFinished: generation => root.completeTransition(generation)
     }
 }

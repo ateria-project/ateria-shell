@@ -72,10 +72,7 @@ TransientPanelWindow {
         color: Theme.scheme.surfaceContainerLow
 
         x: root.panelX
-        anchors {
-            top: parent.top
-            topMargin: 8
-        }
+        y: root.panelY(panelSurface.height, 8)
 
         ColumnLayout {
             id: contentLayout
@@ -222,7 +219,7 @@ TransientPanelWindow {
         id: panelTransition
 
         target: panelSurface.presentationItem
-        hiddenOffsetY: -(panelSurface.height + panelSurface.anchors.topMargin + 5)
+        hiddenOffsetY: root.verticalSlideOffset(panelSurface.height, 8)
         onTransitionFinished: generation => root.completeTransition(generation)
     }
 }
