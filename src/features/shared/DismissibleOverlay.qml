@@ -15,8 +15,18 @@ MouseArea {
     anchors.fill: parent
     acceptedButtons: Qt.LeftButton
 
+    function isEffectivelyVisible(item): bool {
+        let current = item;
+        while (current !== null && current !== undefined) {
+            if (current.visible === false || (current.opacity !== undefined && current.opacity <= 0))
+                return false;
+            current = current.parent;
+        }
+        return true;
+    }
+
     function containsPointer(item, mouse): bool {
-        if (item === null || item === undefined)
+        if (item === null || item === undefined || !root.isEffectivelyVisible(item))
             return false;
 
         const point = item.mapFromItem(root, mouse.x, mouse.y);
