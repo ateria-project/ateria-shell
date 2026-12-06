@@ -1,0 +1,24 @@
+#!/bin/sh
+set -eu
+
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+shader_dir="$root/src/features/wallpaper/shaders"
+
+qsb=${QSB:-}
+if [ -z "$qsb" ]; then
+    if [ -x /usr/lib/qt6/bin/qsb ]; then
+        qsb=/usr/lib/qt6/bin/qsb
+    else
+        qsb=qsb
+    fi
+fi
+
+status=0
+for fragment in "$shader_dir"/*.frag; do
+    [ -e "$fragment" ] || continue
+    if ! "$qsb" --qt6 -o "$fragment.qsb" "$fragment"; then
+        printf 'Could not compile %s\n' "$fragment" >&2
+        status=1
+    fi
+done
+exit "$status"

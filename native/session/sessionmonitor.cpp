@@ -2,11 +2,17 @@
 
 #include <QCoreApplication>
 #include <QDBusConnection>
-#include <QDBusInterface>
 #include <QDBusMessage>
 #include <QDBusObjectPath>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
+#include <QDBusServiceWatcher>
+#include <QDBusVariant>
 #include <QLoggingCategory>
 #include <QStandardPaths>
+
+#include <pwd.h>
+#include <unistd.h>
 
 Q_LOGGING_CATEGORY(logSessionMonitor, "ateria.session", QtWarningMsg)
 
@@ -18,23 +24,23 @@ constexpr auto login1ManagerInterface = "org.freedesktop.login1.Manager";
 constexpr auto login1SessionInterface = "org.freedesktop.login1.Session";
 constexpr auto dbusPropertiesInterface = "org.freedesktop.DBus.Properties";
 
-QString replyError(const QDBusMessage &reply)
-{
-    return reply.errorMessage().isEmpty() ? QStringLiteral("Unknown D-Bus error.")
-                                          : reply.errorMessage();
-}
-
 } // namespace
 
 SessionMonitor::SessionMonitor(QObject *parent)
     : QObject(parent)
 {
+    if (const passwd *entry = getpwuid(getuid()); entry != nullptr && entry->pw_name != nullptr)
+        m_userName = QString::fromLocal8Bit(entry->pw_name);
+    if (m_userName.isEmpty())
+        m_userName = qEnvironmentVariable("USER");
+
     initialize();
 }
 
 SessionMonitor::~SessionMonitor()
 {
     disconnectSessionSignals();
+    disconnectManagerSignals();
 }
 
 bool SessionMonitor::available() const
@@ -52,6 +58,11 @@ bool SessionMonitor::sleeping() const
     return m_sleeping;
 }
 
+QString SessionMonitor::userName() const
+{
+    return m_userName;
+}
+
 QString SessionMonitor::lastError() const
 {
     return m_lastError;
@@ -59,52 +70,79 @@ QString SessionMonitor::lastError() const
 
 bool SessionMonitor::initialize()
 {
-    if (m_available)
-        return true;
+    if (m_available || m_resolving)
+        return m_available;
 
-    if (!QDBusConnection::systemBus().isConnected()) {
+    QDBusConnection bus = QDBusConnection::systemBus();
+    if (!bus.isConnected()) {
         setError(QStringLiteral("The system D-Bus is unavailable."));
         setAvailable(false);
         return false;
     }
 
-    if (m_manager == nullptr) {
-        m_manager = new QDBusInterface(QString::fromLatin1(login1Service),
-                                       QString::fromLatin1(login1ManagerPath),
-                                       QString::fromLatin1(login1ManagerInterface),
-                                       QDBusConnection::systemBus(),
-                                       this);
+    if (m_watcher == nullptr) {
+        m_watcher = new QDBusServiceWatcher(QString::fromLatin1(login1Service),
+                                            bus,
+                                            QDBusServiceWatcher::WatchForRegistration
+                                                | QDBusServiceWatcher::WatchForUnregistration,
+                                            this);
+        connect(m_watcher, &QDBusServiceWatcher::serviceRegistered, this, [this] {
+            if (!m_available)
+                initialize();
+        });
+        connect(m_watcher, &QDBusServiceWatcher::serviceUnregistered, this, [this] {
+            m_sessionPath.clear();
+            disconnectSessionSignals();
+            setAvailable(false);
+            setError(QStringLiteral("systemd-logind disconnected."));
+        });
     }
 
-    if (!m_manager->isValid()) {
-        setError(QStringLiteral("systemd-logind is unavailable: ")
-                 + m_manager->lastError().message());
-        setAvailable(false);
-        return false;
+    if (!m_managerConnected) {
+        m_managerConnected = bus.connect(QString::fromLatin1(login1Service),
+                                         QString::fromLatin1(login1ManagerPath),
+                                         QString::fromLatin1(login1ManagerInterface),
+                                         QStringLiteral("PrepareForSleep"),
+                                         this,
+                                         SLOT(handlePrepareForSleep(bool)));
+        if (!m_managerConnected) {
+            setError(QStringLiteral("Could not subscribe to logind sleep signals."));
+            setAvailable(false);
+            return false;
+        }
     }
 
-    if (!resolveSession()) {
-        setAvailable(false);
-        return false;
-    }
-
-    setError(QString());
-    setAvailable(true);
+    resolveSession();
     return true;
 }
 
 bool SessionMonitor::setLockedHint(bool locked)
 {
-    if (m_session == nullptr || !m_session->isValid())
+    if (m_sessionPath.isEmpty())
         return false;
 
-    const QDBusMessage reply = m_session->call(QStringLiteral("SetLockedHint"), locked);
-    if (reply.type() == QDBusMessage::ErrorMessage) {
-        setError(QStringLiteral("Could not update LockedHint: ") + replyError(reply));
-        return false;
-    }
+    QDBusMessage message = QDBusMessage::createMethodCall(
+        QString::fromLatin1(login1Service),
+        m_sessionPath,
+        QString::fromLatin1(dbusPropertiesInterface),
+        QStringLiteral("Set"));
+    message << QString::fromLatin1(login1SessionInterface)
+            << QStringLiteral("LockedHint")
+            << QVariant::fromValue(QDBusVariant(locked));
 
-    setLockedHintValue(locked);
+    auto *watcher = new QDBusPendingCallWatcher(
+        QDBusConnection::systemBus().asyncCall(message), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this,
+            [this, locked](QDBusPendingCallWatcher *call) {
+                call->deleteLater();
+                const QDBusPendingReply<> reply = *call;
+                if (reply.isError()) {
+                    setError(QStringLiteral("Could not update LockedHint: ")
+                             + reply.error().message());
+                    return;
+                }
+                setLockedHintValue(locked);
+            });
     return true;
 }
 
@@ -117,112 +155,168 @@ QString SessionMonitor::findExecutable(const QString &name) const
     return QStandardPaths::findExecutable(trimmed);
 }
 
-bool SessionMonitor::resolveSession()
+void SessionMonitor::resolveSession()
 {
+    if (m_resolving)
+        return;
+
+    m_resolving = true;
     disconnectSessionSignals();
+    m_sessionPath.clear();
 
-    QString sessionId = qEnvironmentVariable("XDG_SESSION_ID").trimmed();
-
-    QDBusMessage reply;
+    const QString sessionId = qEnvironmentVariable("XDG_SESSION_ID").trimmed();
+    QDBusMessage message;
     if (!sessionId.isEmpty()) {
-        reply = m_manager->call(QStringLiteral("GetSession"), sessionId);
+        message = QDBusMessage::createMethodCall(
+            QString::fromLatin1(login1Service),
+            QString::fromLatin1(login1ManagerPath),
+            QString::fromLatin1(login1ManagerInterface),
+            QStringLiteral("GetSession"));
+        message << sessionId;
     } else {
-        reply = m_manager->call(QStringLiteral("GetSessionByPID"),
-                                static_cast<quint32>(QCoreApplication::applicationPid()));
+        message = QDBusMessage::createMethodCall(
+            QString::fromLatin1(login1Service),
+            QString::fromLatin1(login1ManagerPath),
+            QString::fromLatin1(login1ManagerInterface),
+            QStringLiteral("GetSessionByPID"));
+        message << static_cast<quint32>(QCoreApplication::applicationPid());
     }
 
-    if (reply.type() == QDBusMessage::ErrorMessage) {
-        setError(QStringLiteral("Could not resolve the logind session: ") + replyError(reply));
-        return false;
-    }
-    if (reply.arguments().isEmpty()
-        || !reply.arguments().constFirst().canConvert<QDBusObjectPath>()) {
-        setError(QStringLiteral("logind returned an invalid session path."));
-        return false;
-    }
+    auto *watcher = new QDBusPendingCallWatcher(
+        QDBusConnection::systemBus().asyncCall(message), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this,
+            [this](QDBusPendingCallWatcher *call) {
+                call->deleteLater();
+                m_resolving = false;
 
-    m_sessionPath = reply.arguments().constFirst().value<QDBusObjectPath>().path();
-    if (m_sessionPath.isEmpty()) {
-        setError(QStringLiteral("logind returned an empty session path."));
-        return false;
-    }
+                const QDBusPendingReply<QDBusObjectPath> reply = *call;
+                if (reply.isError()) {
+                    setError(QStringLiteral("Could not resolve the logind session: ")
+                             + reply.error().message());
+                    setAvailable(false);
+                    return;
+                }
 
-    if (m_session != nullptr) {
-        m_session->deleteLater();
-        m_session = nullptr;
-    }
+                m_sessionPath = reply.value().path();
+                if (m_sessionPath.isEmpty()) {
+                    setError(QStringLiteral("logind returned an empty session path."));
+                    setAvailable(false);
+                    return;
+                }
 
-    m_session = new QDBusInterface(QString::fromLatin1(login1Service),
-                                   m_sessionPath,
-                                   QString::fromLatin1(login1SessionInterface),
-                                   QDBusConnection::systemBus(),
-                                   this);
-    if (!m_session->isValid()) {
-        setError(QStringLiteral("Could not open the logind session: ")
-                 + m_session->lastError().message());
-        return false;
-    }
+                if (!connectSessionSignals()) {
+                    setError(QStringLiteral("Could not subscribe to logind session signals."));
+                    setAvailable(false);
+                    return;
+                }
 
-    setLockedHintValue(m_session->property("LockedHint").toBool());
+                setError(QString());
+                setAvailable(true);
+                readLockedHint();
+            });
+}
 
+bool SessionMonitor::connectSessionSignals()
+{
     QDBusConnection bus = QDBusConnection::systemBus();
-    const bool managerConnected = bus.connect(QString::fromLatin1(login1Service),
-                                              QString::fromLatin1(login1ManagerPath),
-                                              QString::fromLatin1(login1ManagerInterface),
-                                              QStringLiteral("PrepareForSleep"),
-                                              this,
-                                              SLOT(handlePrepareForSleep(bool)));
     const bool lockConnected = bus.connect(QString::fromLatin1(login1Service),
                                            m_sessionPath,
                                            QString::fromLatin1(login1SessionInterface),
                                            QStringLiteral("Lock"),
                                            this,
                                            SLOT(handleLock()));
+    const bool unlockConnected = bus.connect(QString::fromLatin1(login1Service),
+                                             m_sessionPath,
+                                             QString::fromLatin1(login1SessionInterface),
+                                             QStringLiteral("Unlock"),
+                                             this,
+                                             SLOT(handleUnlock()));
     const bool propertiesConnected = bus.connect(QString::fromLatin1(login1Service),
                                                  m_sessionPath,
                                                  QString::fromLatin1(dbusPropertiesInterface),
                                                  QStringLiteral("PropertiesChanged"),
                                                  this,
-                                                 SLOT(handlePropertiesChanged(QString, QVariantMap, QStringList)));
-
-    if (!managerConnected || !lockConnected || !propertiesConnected) {
-        setError(QStringLiteral("Could not subscribe to logind session signals."));
-        disconnectSessionSignals();
-        return false;
-    }
-
-    return true;
+                                                 SLOT(handlePropertiesChanged(QString,
+                                                                              QVariantMap,
+                                                                              QStringList)));
+    return lockConnected && unlockConnected && propertiesConnected;
 }
 
 void SessionMonitor::disconnectSessionSignals()
 {
     QDBusConnection bus = QDBusConnection::systemBus();
-    bus.disconnect(QString::fromLatin1(login1Service),
-                   QString::fromLatin1(login1ManagerPath),
-                   QString::fromLatin1(login1ManagerInterface),
-                   QStringLiteral("PrepareForSleep"),
-                   this,
-                   SLOT(handlePrepareForSleep(bool)));
+    if (m_sessionPath.isEmpty())
+        return;
 
-    if (!m_sessionPath.isEmpty()) {
-        bus.disconnect(QString::fromLatin1(login1Service),
-                       m_sessionPath,
-                       QString::fromLatin1(login1SessionInterface),
-                       QStringLiteral("Lock"),
-                       this,
-                       SLOT(handleLock()));
-        bus.disconnect(QString::fromLatin1(login1Service),
-                       m_sessionPath,
-                       QString::fromLatin1(dbusPropertiesInterface),
-                       QStringLiteral("PropertiesChanged"),
-                       this,
-                       SLOT(handlePropertiesChanged(QString, QVariantMap, QStringList)));
-    }
+    bus.disconnect(QString::fromLatin1(login1Service),
+                   m_sessionPath,
+                   QString::fromLatin1(login1SessionInterface),
+                   QStringLiteral("Lock"),
+                   this,
+                   SLOT(handleLock()));
+    bus.disconnect(QString::fromLatin1(login1Service),
+                   m_sessionPath,
+                   QString::fromLatin1(login1SessionInterface),
+                   QStringLiteral("Unlock"),
+                   this,
+                   SLOT(handleUnlock()));
+    bus.disconnect(QString::fromLatin1(login1Service),
+                   m_sessionPath,
+                   QString::fromLatin1(dbusPropertiesInterface),
+                   QStringLiteral("PropertiesChanged"),
+                   this,
+                   SLOT(handlePropertiesChanged(QString, QVariantMap, QStringList)));
+}
+
+void SessionMonitor::disconnectManagerSignals()
+{
+    if (!m_managerConnected)
+        return;
+
+    QDBusConnection::systemBus().disconnect(QString::fromLatin1(login1Service),
+                                            QString::fromLatin1(login1ManagerPath),
+                                            QString::fromLatin1(login1ManagerInterface),
+                                            QStringLiteral("PrepareForSleep"),
+                                            this,
+                                            SLOT(handlePrepareForSleep(bool)));
+    m_managerConnected = false;
+}
+
+void SessionMonitor::readLockedHint()
+{
+    if (m_sessionPath.isEmpty())
+        return;
+
+    QDBusMessage message = QDBusMessage::createMethodCall(
+        QString::fromLatin1(login1Service),
+        m_sessionPath,
+        QString::fromLatin1(dbusPropertiesInterface),
+        QStringLiteral("Get"));
+    message << QString::fromLatin1(login1SessionInterface) << QStringLiteral("LockedHint");
+
+    auto *watcher = new QDBusPendingCallWatcher(
+        QDBusConnection::systemBus().asyncCall(message), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this,
+            [this](QDBusPendingCallWatcher *call) {
+                call->deleteLater();
+                const QDBusPendingReply<QDBusVariant> reply = *call;
+                if (reply.isError()) {
+                    setError(QStringLiteral("Could not read LockedHint: ")
+                             + reply.error().message());
+                    return;
+                }
+                setLockedHintValue(reply.value().variant().toBool());
+            });
 }
 
 void SessionMonitor::handleLock()
 {
     emit lockRequested();
+}
+
+void SessionMonitor::handleUnlock()
+{
+    setLockedHintValue(false);
 }
 
 void SessionMonitor::handlePrepareForSleep(bool sleeping)
@@ -235,14 +329,17 @@ void SessionMonitor::handlePropertiesChanged(const QString &interfaceName,
                                              const QVariantMap &changedProperties,
                                              const QStringList &invalidatedProperties)
 {
-    Q_UNUSED(invalidatedProperties)
-
     if (interfaceName != QLatin1String(login1SessionInterface))
         return;
 
     const auto locked = changedProperties.constFind(QStringLiteral("LockedHint"));
-    if (locked != changedProperties.constEnd())
+    if (locked != changedProperties.constEnd()) {
         setLockedHintValue(locked->toBool());
+        return;
+    }
+
+    if (invalidatedProperties.contains(QStringLiteral("LockedHint")))
+        readLockedHint();
 }
 
 void SessionMonitor::setAvailable(bool available)

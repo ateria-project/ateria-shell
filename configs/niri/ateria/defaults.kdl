@@ -53,6 +53,12 @@ layout {
     }
 }
 
+// Slightly round application windows and clip their content to the frame.
+window-rule {
+    geometry-corner-radius 8
+    clip-to-geometry true
+}
+
 prefer-no-csd
 
 hotkey-overlay {

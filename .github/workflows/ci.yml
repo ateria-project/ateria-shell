@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  qml:
+    name: QML tests and lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Qt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools \
+            qt6-shader-tools qml6-module-qtquick qml6-module-qttest
+      - name: Layering check
+        run: sh scripts/check-layering.sh
+      - name: Shader sources
+        run: sh scripts/build-shaders.sh
+      - name: QML tests
+        run: sh tests/run.sh
+      - name: qmllint
+        run: |
+          find src -name '*.qml' -print0 | xargs -0 -n1 qmllint
+
+  native:
+    name: Native build and tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            cmake ninja-build pkg-config g++ \
+            qt6-base-dev qt6-declarative-dev qt6-tools-dev \
+            libnm-dev
+      - name: Configure
+        run: |
+          cmake -S native -B .build/native -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DATERIA_BUILD_TESTS=ON
+      - name: Build
+        run: cmake --build .build/native --parallel
+      - name: Test
+        run: ctest --test-dir .build/native --output-on-failure

@@ -8,11 +8,9 @@ It follows Niri's documented protocol:
 
 - `NiriIpc` owns the Unix-domain sockets, newline framing, JSON parsing,
   reconnect backoff, request timeouts, and typed compositor actions.
-- `platform/compositor/NiriService.qml` is the QML-facing transport facade.
-- `platform/workspace/providers/NiriWorkspaceProvider.qml` translates raw Niri
-  events into the compositor-independent workspace contract.
-- `WorkspaceService.qml` remains the only owner of canonical workspace and
-  window state.
+- `src/services/workspace/WorkspaceService.qml` is the QML-facing transport
+  facade and the only owner of canonical workspace and window state. It
+  normalizes raw Niri events into the compositor-independent contract.
 
 This keeps Niri protocol details out of feature code while avoiding a resident
 `niri msg --json event-stream` process and short-lived action processes.

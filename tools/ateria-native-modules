@@ -3,21 +3,19 @@ set -eu
 
 source_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
 native_build_dir=${ATERIA_NATIVE_BUILD_DIR:-"$source_root/.build/native"}
-module_specs="Network:network Bluetooth:bluetooth Wallpaper:wallpaper Niri:niri Search:search Fonts:fonts Session:session Clipboard:clipboard"
+module_specs="Network:network Audio:audio Bluetooth:bluetooth Wallpaper:wallpaper Niri:niri Search:search Fonts:fonts Icons:icons Session:session Clipboard:clipboard Files:files"
 lock_guard_binary="$native_build_dir/session/ateria-lock-guard"
 
 resolve_qml_install_dir() {
     if [ -n "${ATERIA_NATIVE_QML_INSTALL_DIR:-}" ]; then
         printf '%s\n' "$ATERIA_NATIVE_QML_INSTALL_DIR"
-    elif command -v qmake6 >/dev/null 2>&1; then
-        qmake6 -query QT_INSTALL_QML
-    elif command -v qtpaths6 >/dev/null 2>&1; then
-        qtpaths6 --query QT_INSTALL_QML
-    elif command -v qtpaths >/dev/null 2>&1; then
-        qtpaths --query QT_INSTALL_QML
-    else
-        return 1
+        return
     fi
+
+    # User-local by default: no administrator access and no writes into the
+    # distribution's Qt tree. The launcher and Niri environment add this path
+    # to QML_IMPORT_PATH.
+    printf '%s\n' "${XDG_DATA_HOME:-$HOME/.local/share}/ateria/qml"
 }
 
 module_build_signature() {
@@ -82,16 +80,10 @@ install_modules() {
 
     if [ -w "$writable_parent" ]; then
         cmake --install "$native_build_dir" --component ateria-native
-    elif [ -t 0 ] && command -v sudo >/dev/null 2>&1; then
-        printf 'Installing updated Ateria QML modules into %s (administrator access required).\n' \
-            "$install_dir"
-        sudo cmake --install "$native_build_dir" --component ateria-native
-    elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
-        sudo -n cmake --install "$native_build_dir" --component ateria-native
     else
         printf 'Warning: Ateria native modules changed but %s is not writable.\n' \
             "$install_dir" >&2
-        printf 'Run ./tools/ateria-shell once from a terminal to install them for plain qs.\n' >&2
+        printf 'Set ATERIA_NATIVE_QML_INSTALL_DIR to a writable path or install manually.\n' >&2
         return
     fi
 

@@ -9,6 +9,24 @@ qt_add_qml_module(ateria_wallpaper
         processscheduler.h
         wallpapermanager.cpp
         wallpapermanager.h
+        wallpapermanifest.cpp
+        wallpapermanifest.h
+        wallpaperimagecache.cpp
+        wallpaperimagecache.h
+        wallpaperpowerpolicy.cpp
+        wallpaperpowerpolicy.h
+        wallpaperentry.cpp
+        wallpaperentry.h
+        wallpapercachecodec.cpp
+        wallpapercachecodec.h
+        wallpaperprocesscommands.cpp
+        wallpaperprocesscommands.h
+        wallpapersources.cpp
+        wallpapersources.h
+        wallpapermedia.cpp
+        wallpapermedia.h
+        wallpaperscanplanner.cpp
+        wallpaperscanplanner.h
 )
 
 ateria_install_qml_module(ateria_wallpaper)

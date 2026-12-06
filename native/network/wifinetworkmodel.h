@@ -36,6 +36,8 @@ struct WifiNetworkEntry
     QString bssid;
     QString deviceName;
     QString profileUuid;
+    QString accessPointPath;
+    QString connectionPath;
     NMAccessPoint *accessPoint = nullptr;
     NMRemoteConnection *connection = nullptr;
 

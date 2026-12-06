@@ -5,12 +5,15 @@
 #include <QVariantMap>
 #include <QtQmlIntegration>
 
-class QDBusInterface;
+class QDBusServiceWatcher;
 
 /*
  * Mirrors the current systemd-logind session. The shell uses this to react to
  * external lock requests (for example `loginctl lock-session`) and to keep
  * applications informed through the session's LockedHint property.
+ *
+ * Initialization and LockedHint writes are asynchronous; no synchronous D-Bus
+ * call runs during singleton construction.
  */
 class SessionMonitor : public QObject
 {
@@ -21,6 +24,7 @@ class SessionMonitor : public QObject
     Q_PROPERTY(bool available READ available NOTIFY availableChanged)
     Q_PROPERTY(bool lockedHint READ lockedHint NOTIFY lockedHintChanged)
     Q_PROPERTY(bool sleeping READ sleeping NOTIFY sleepingChanged)
+    Q_PROPERTY(QString userName READ userName CONSTANT)
     Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
 
 public:
@@ -30,6 +34,7 @@ public:
     bool available() const;
     bool lockedHint() const;
     bool sleeping() const;
+    QString userName() const;
     QString lastError() const;
 
     Q_INVOKABLE bool initialize();
@@ -46,14 +51,19 @@ signals:
 
 private slots:
     void handleLock();
+    void handleUnlock();
     void handlePrepareForSleep(bool sleeping);
     void handlePropertiesChanged(const QString &interfaceName,
                                  const QVariantMap &changedProperties,
                                  const QStringList &invalidatedProperties);
 
 private:
-    bool resolveSession();
+    void resolveSession();
+    bool connectSessionSignals();
     void disconnectSessionSignals();
+    void disconnectManagerSignals();
+    void readLockedHint();
+
     void setAvailable(bool available);
     void setLockedHintValue(bool locked);
     void setSleeping(bool sleeping);
@@ -62,8 +72,10 @@ private:
     bool m_available = false;
     bool m_lockedHint = false;
     bool m_sleeping = false;
+    bool m_resolving = false;
+    bool m_managerConnected = false;
+    QString m_userName;
     QString m_lastError;
     QString m_sessionPath;
-    QDBusInterface *m_manager = nullptr;
-    QDBusInterface *m_session = nullptr;
+    QDBusServiceWatcher *m_watcher = nullptr;
 };

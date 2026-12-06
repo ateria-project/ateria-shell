@@ -47,6 +47,7 @@ private slots:
     void requiresEveryQueryTerm();
     void appliesUsageWithoutOverridingExactNames();
     void ranksEmptyQueriesByCountThenRecency();
+    void exposesModelRowsAndRoles();
     void benchmarkRanking();
 };
 
@@ -194,6 +195,33 @@ void LauncherSearchModelTest::ranksEmptyQueriesByCountThenRecency()
                      {QStringLiteral("lastLaunched"), now}}}});
     QCOMPARE(resultNames(model),
              QStringList({QStringLiteral("Old Favorite"), QStringLiteral("Recent Choice")}));
+}
+
+void LauncherSearchModelTest::exposesModelRowsAndRoles()
+{
+    LauncherSearchModel model;
+    QSignalSpy countSpy(&model, &LauncherSearchModel::countChanged);
+
+    model.setApplications({application(QStringLiteral("Firefox"), QStringLiteral("firefox.desktop")),
+                           application(QStringLiteral("Files"), QStringLiteral("files.desktop"),
+                                       {{QStringLiteral("icon"), QStringLiteral("folder")}})});
+
+    QCOMPARE(model.rowCount(), 2);
+    QCOMPARE(countSpy.count(), 1);
+    QCOMPARE(model.data(model.index(0, 0), LauncherSearchModel::NameRole).toString(),
+             QStringLiteral("Files"));
+    QCOMPARE(model.data(model.index(0, 0), LauncherSearchModel::ApplicationRole)
+                 .toMap().value(QStringLiteral("id")).toString(),
+             QStringLiteral("files.desktop"));
+    QCOMPARE(model.data(model.index(0, 0), LauncherSearchModel::IconRole).toString(),
+             QStringLiteral("folder"));
+    QCOMPARE(model.roleNames().value(LauncherSearchModel::IconRole),
+             QByteArrayLiteral("iconName"));
+
+    model.setQuery(QStringLiteral("fire"));
+    QCOMPARE(model.rowCount(), 1);
+    QCOMPARE(model.data(model.index(0, 0), LauncherSearchModel::NameRole).toString(),
+             QStringLiteral("Firefox"));
 }
 
 void LauncherSearchModelTest::benchmarkRanking()

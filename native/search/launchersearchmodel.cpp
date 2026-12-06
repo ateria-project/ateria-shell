@@ -522,13 +522,17 @@ public:
         nextResults.reserve(ranked.size());
         for (const RankedApplication &match : std::as_const(ranked))
             nextResults.append(match.application->entry);
+
+        q->beginResetModel();
         results = std::move(nextResults);
+        q->endResetModel();
         emit q->resultsChanged();
+        emit q->countChanged();
     }
 };
 
 LauncherSearchModel::LauncherSearchModel(QObject *parent)
-    : QObject(parent)
+    : QAbstractListModel(parent)
     , d(std::make_unique<Private>(this))
 {
 }
@@ -594,6 +598,50 @@ void LauncherSearchModel::setRankingTime(qint64 time)
 QVariantList LauncherSearchModel::results() const
 {
     return d->results;
+}
+
+int LauncherSearchModel::rowCount(const QModelIndex &parent) const
+{
+    if (parent.isValid())
+        return 0;
+    return d->results.size();
+}
+
+QVariant LauncherSearchModel::data(const QModelIndex &index, int role) const
+{
+    if (!index.isValid() || index.row() < 0 || index.row() >= d->results.size())
+        return {};
+
+    const QVariant entry = d->results.at(index.row());
+    switch (role) {
+    case Qt::DisplayRole:
+    case NameRole:
+        return entryValue(entry, QStringLiteral("name"));
+    case ApplicationRole:
+        return entry;
+    case IconRole:
+        return entryValue(entry, QStringLiteral("icon"));
+    case GenericNameRole:
+        return entryValue(entry, QStringLiteral("genericName"));
+    case CommentRole:
+        return entryValue(entry, QStringLiteral("comment"));
+    case DesktopIdRole:
+        return entryValue(entry, QStringLiteral("id"));
+    default:
+        return {};
+    }
+}
+
+QHash<int, QByteArray> LauncherSearchModel::roleNames() const
+{
+    return {
+        { ApplicationRole, QByteArrayLiteral("application") },
+        { NameRole, QByteArrayLiteral("name") },
+        { IconRole, QByteArrayLiteral("iconName") },
+        { GenericNameRole, QByteArrayLiteral("genericName") },
+        { CommentRole, QByteArrayLiteral("comment") },
+        { DesktopIdRole, QByteArrayLiteral("desktopId") }
+    };
 }
 
 QString LauncherSearchModel::applicationKey(const QVariant &application)

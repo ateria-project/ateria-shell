@@ -43,6 +43,8 @@ private slots:
     void deduplicatesKnownVideoSources();
     void preservesImageThatDoesNotNeedDownscaling();
     void adoptsCompatibleLegacyVideoCache();
+    void timesOutHungProbe();
+    void timesOutHungTranscode();
 };
 
 void WallpaperManagerTest::detectsSupportedMediaTypes()
@@ -159,6 +161,95 @@ void WallpaperManagerTest::adoptsCompatibleLegacyVideoCache()
                               5000);
     QCOMPARE(QUrl(manager.playbackSource(sourceUrl)).toLocalFile(), legacyCachePath);
     QVERIFY(QFileInfo::exists(legacyCachePath));
+}
+
+void WallpaperManagerTest::timesOutHungProbe()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+
+    const QString fakeBin = directory.filePath(QStringLiteral("bin"));
+    QVERIFY(QDir().mkpath(fakeBin));
+    const QString fakeProbe = QDir(fakeBin).filePath(QStringLiteral("ffprobe"));
+    writeBytes(fakeProbe, "#!/bin/sh\nsleep 30\n");
+    QVERIFY(QFile::setPermissions(fakeProbe,
+                                  QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                                      | QFileDevice::ExeOwner));
+
+    const QByteArray oldPath = qgetenv("PATH");
+    const QByteArray oldTimeout = qgetenv("ATERIA_WALLPAPER_JOB_TIMEOUT_MS");
+    qputenv("PATH", fakeBin.toUtf8() + ':' + oldPath);
+    qputenv("ATERIA_WALLPAPER_JOB_TIMEOUT_MS", "150");
+
+    WallpaperManager manager;
+    manager.configure(directory.filePath(QStringLiteral("video")),
+                      directory.filePath(QStringLiteral("images")));
+    const QString sourcePath = directory.filePath(QStringLiteral("source.mp4"));
+    writeBytes(sourcePath, "not a real video");
+    const QString sourceUrl = QUrl::fromLocalFile(sourcePath).toString();
+    manager.reconcile({sourceUrl}, 320, 180, sourceUrl, false);
+
+    QTRY_VERIFY_WITH_TIMEOUT(
+        manager.entryFor(sourceUrl).value(QStringLiteral("error")).toString().contains(
+            QStringLiteral("timed out")),
+        5000);
+
+    qputenv("PATH", oldPath);
+    if (oldTimeout.isEmpty())
+        qunsetenv("ATERIA_WALLPAPER_JOB_TIMEOUT_MS");
+    else
+        qputenv("ATERIA_WALLPAPER_JOB_TIMEOUT_MS", oldTimeout);
+}
+
+void WallpaperManagerTest::timesOutHungTranscode()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+
+    const QString fakeBin = directory.filePath(QStringLiteral("bin"));
+    QVERIFY(QDir().mkpath(fakeBin));
+
+    const QString fakeProbe = QDir(fakeBin).filePath(QStringLiteral("ffprobe"));
+    writeBytes(fakeProbe,
+               "#!/bin/sh\n"
+               "printf '%s\\n' '{\"streams\":[{\"width\":640,\"height\":360,"
+               "\"avg_frame_rate\":\"24/1\",\"r_frame_rate\":\"24/1\"}],"
+               "\"format\":{\"duration\":\"1.0\"}}'\n");
+    QVERIFY(QFile::setPermissions(fakeProbe,
+                                  QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                                      | QFileDevice::ExeOwner));
+
+    const QString fakeFfmpeg = QDir(fakeBin).filePath(QStringLiteral("ffmpeg"));
+    writeBytes(fakeFfmpeg, "#!/bin/sh\nsleep 30\n");
+    QVERIFY(QFile::setPermissions(fakeFfmpeg,
+                                  QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                                      | QFileDevice::ExeOwner));
+
+    const QByteArray oldPath = qgetenv("PATH");
+    const QByteArray oldTimeout = qgetenv("ATERIA_WALLPAPER_JOB_TIMEOUT_MS");
+    qputenv("PATH", fakeBin.toUtf8() + ':' + oldPath);
+    qputenv("ATERIA_WALLPAPER_JOB_TIMEOUT_MS", "150");
+
+    WallpaperManager manager;
+    manager.configure(directory.filePath(QStringLiteral("video")),
+                      directory.filePath(QStringLiteral("images")));
+    const QString sourcePath = directory.filePath(QStringLiteral("source.mp4"));
+    writeBytes(sourcePath, "not a real video");
+    const QString sourceUrl = QUrl::fromLocalFile(sourcePath).toString();
+    manager.reconcile({sourceUrl}, 320, 180, sourceUrl, false);
+
+    QTRY_VERIFY_WITH_TIMEOUT(
+        manager.entryFor(sourceUrl).value(QStringLiteral("error")).toString().contains(
+            QStringLiteral("timed out")),
+        5000);
+    QCOMPARE(manager.entryFor(sourceUrl).value(QStringLiteral("status")).toString(),
+             QStringLiteral("failed"));
+
+    qputenv("PATH", oldPath);
+    if (oldTimeout.isEmpty())
+        qunsetenv("ATERIA_WALLPAPER_JOB_TIMEOUT_MS");
+    else
+        qputenv("ATERIA_WALLPAPER_JOB_TIMEOUT_MS", oldTimeout);
 }
 
 QTEST_GUILESS_MAIN(WallpaperManagerTest)

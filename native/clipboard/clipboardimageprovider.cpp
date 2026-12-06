@@ -2,10 +2,17 @@
 
 #include <QBuffer>
 #include <QDebug>
+#include <QFutureWatcher>
 #include <QImageReader>
 #include <QLoggingCategory>
 #include <QMutexLocker>
+#include <QPointer>
 #include <QProcess>
+#include <QQuickTextureFactory>
+#include <QTimer>
+#include <QtConcurrentRun>
+
+#include <utility>
 
 namespace {
 // The panel renders previews in an 88x56 box. Keep enough pixels for a 2x
@@ -15,67 +22,176 @@ constexpr int ThumbnailHeight = 160;
 constexpr int DecodeTimeoutMs = 5000;
 // Refuse decompression bombs before QImage allocates the full bitmap.
 constexpr qint64 MaximumSourcePixels = 64LL * 1024 * 1024;
+
+QString invalidEntryError()
+{
+    return QStringLiteral("Invalid clipboard entry.");
 }
+
+QString failedEntryError()
+{
+    return QStringLiteral("Clipboard image could not be decoded.");
+}
+} // namespace
 
 Q_LOGGING_CATEGORY(logClipboard, "ateria.clipboard", QtWarningMsg)
 
-ClipboardImageProvider::ClipboardImageProvider()
-    : QQuickImageProvider(QQuickImageProvider::Image)
+class ClipboardImageResponse : public QQuickImageResponse
 {
+    Q_OBJECT
+
+public:
+    explicit ClipboardImageResponse(const QImage &image)
+        : m_image(image)
+        , m_preloaded(true)
+    {
+    }
+
+    explicit ClipboardImageResponse(const QString &error)
+        : m_error(error)
+        , m_preloaded(true)
+    {
+    }
+
+    ClipboardImageResponse(ClipboardImageProvider *provider, qint64 id, quint64 generation)
+        : m_provider(provider)
+        , m_id(id)
+        , m_generation(generation)
+    {
+    }
+
+    ~ClipboardImageResponse() override
+    {
+        m_watcher.disconnect(this);
+    }
+
+    QQuickTextureFactory *textureFactory() const override
+    {
+        return m_image.isNull() ? nullptr : QQuickTextureFactory::textureFactoryForImage(m_image);
+    }
+
+    QString errorString() const override
+    {
+        return m_error;
+    }
+
+    void cancel() override
+    {
+        if (m_finished)
+            return;
+
+        m_finished = true;
+        m_watcher.disconnect(this);
+        emit finished();
+    }
+
+    void begin()
+    {
+        if (m_preloaded) {
+            QTimer::singleShot(0, this, [this] {
+                if (!m_finished) {
+                    m_finished = true;
+                    emit finished();
+                }
+            });
+            return;
+        }
+
+        if (m_provider.isNull()) {
+            finishWithError(failedEntryError());
+            return;
+        }
+
+        QObject::connect(&m_watcher, &QFutureWatcher<QImage>::finished, this, [this] {
+            if (m_finished)
+                return;
+
+            const QImage image = m_watcher.result();
+            if (m_provider.isNull() || m_provider->generation() != m_generation) {
+                finishWithError(failedEntryError());
+                return;
+            }
+
+            if (image.isNull()) {
+                m_provider->markFailed(m_id);
+                finishWithError(failedEntryError());
+                return;
+            }
+
+            m_provider->storeImage(m_id, image);
+            m_image = image;
+            m_finished = true;
+            emit finished();
+        });
+
+        ClipboardImageProvider *provider = m_provider.data();
+        const qint64 id = m_id;
+        const quint64 generation = m_generation;
+        m_watcher.setFuture(QtConcurrent::run(provider->pool(), [provider, id, generation] {
+            return provider->decode(id, generation);
+        }));
+    }
+
+private:
+    void finishWithError(const QString &error)
+    {
+        if (m_finished)
+            return;
+
+        m_error = error;
+        m_finished = true;
+        emit finished();
+    }
+
+    QPointer<ClipboardImageProvider> m_provider;
+    qint64 m_id = 0;
+    quint64 m_generation = 0;
+    QImage m_image;
+    QString m_error;
+    QFutureWatcher<QImage> m_watcher;
+    bool m_preloaded = false;
+    bool m_finished = false;
+};
+
+ClipboardImageProvider::ClipboardImageProvider(QString cliphistProgram)
+    : m_cliphistProgram(std::move(cliphistProgram))
+{
+    m_pool.setMaxThreadCount(WorkerThreads);
+    m_pool.setExpiryTimeout(30000);
 }
 
-QImage ClipboardImageProvider::requestImage(const QString &id, QSize *size, const QSize &requestedSize)
+QQuickImageResponse *ClipboardImageProvider::requestImageResponse(const QString &id,
+                                                                  const QSize &requestedSize)
 {
     Q_UNUSED(requestedSize);
+
+    ClipboardImageResponse *response = nullptr;
 
     bool ok = false;
     const qint64 entryId = id.toLongLong(&ok);
     if (!ok || entryId <= 0) {
-        if (size)
-            *size = QSize();
-        return {};
-    }
-
-    {
-        const QMutexLocker locker(&m_cacheMutex);
-        if (const QImage *cached = m_cache.object(entryId)) {
-            if (size)
-                *size = cached->size();
-            return *cached;
-        }
-        if (m_failed.contains(entryId)) {
-            if (size)
-                *size = QSize();
-            return {};
+        response = new ClipboardImageResponse(invalidEntryError());
+    } else {
+        const QImage cached = cachedImage(entryId);
+        if (!cached.isNull()) {
+            response = new ClipboardImageResponse(cached);
+        } else if (failed(entryId)) {
+            response = new ClipboardImageResponse(failedEntryError());
+        } else {
+            response = new ClipboardImageResponse(this, entryId, generation());
         }
     }
 
-    const QImage image = decode(entryId);
-    if (image.isNull()) {
-        const QMutexLocker locker(&m_cacheMutex);
-        m_failed.insert(entryId);
-        if (size)
-            *size = QSize();
-        return {};
-    }
-
-    {
-        const QMutexLocker locker(&m_cacheMutex);
-        m_cache.insert(entryId, new QImage(image), int(image.sizeInBytes()));
-        if (size)
-            *size = image.size();
-    }
-
-    return image;
+    response->begin();
+    return response;
 }
 
-QImage ClipboardImageProvider::decode(qint64 id)
+QImage ClipboardImageProvider::decode(qint64 id, quint64 generation) const
 {
-    const QMutexLocker decodeLocker(&m_decodeMutex);
-
-    // Another request may have filled the cache while this one waited.
     {
-        const QMutexLocker cacheLocker(&m_cacheMutex);
+        const QMutexLocker locker(&m_cacheMutex);
+        if (m_generation != generation)
+            return {};
         if (const QImage *cached = m_cache.object(id))
             return *cached;
         if (m_failed.contains(id))
@@ -83,7 +199,7 @@ QImage ClipboardImageProvider::decode(qint64 id)
     }
 
     QProcess process;
-    process.setProgram(QStringLiteral("cliphist"));
+    process.setProgram(m_cliphistProgram);
     process.setArguments({QStringLiteral("decode"), QString::number(id)});
     process.setProcessChannelMode(QProcess::SeparateChannels);
     process.start();
@@ -151,9 +267,57 @@ QImage ClipboardImageProvider::decode(qint64 id)
     return image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
 }
 
+QThreadPool *ClipboardImageProvider::pool()
+{
+    return &m_pool;
+}
+
+QString ClipboardImageProvider::cliphistProgram() const
+{
+    return m_cliphistProgram;
+}
+
+quint64 ClipboardImageProvider::generation() const
+{
+    const QMutexLocker locker(&m_cacheMutex);
+    return m_generation;
+}
+
+QImage ClipboardImageProvider::cachedImage(qint64 id) const
+{
+    const QMutexLocker locker(&m_cacheMutex);
+    if (const QImage *cached = m_cache.object(id))
+        return *cached;
+    return {};
+}
+
+bool ClipboardImageProvider::failed(qint64 id) const
+{
+    const QMutexLocker locker(&m_cacheMutex);
+    return m_failed.contains(id);
+}
+
+void ClipboardImageProvider::storeImage(qint64 id, const QImage &image)
+{
+    if (image.isNull())
+        return;
+
+    const QMutexLocker locker(&m_cacheMutex);
+    m_cache.insert(id, new QImage(image), int(image.sizeInBytes()));
+}
+
+void ClipboardImageProvider::markFailed(qint64 id)
+{
+    const QMutexLocker locker(&m_cacheMutex);
+    m_failed.insert(id);
+}
+
 void ClipboardImageProvider::clearCache()
 {
     const QMutexLocker locker(&m_cacheMutex);
+    ++m_generation;
     m_cache.clear();
     m_failed.clear();
 }
+
+#include "clipboardimageprovider.moc"

@@ -3,29 +3,44 @@
 #include <QCache>
 #include <QImage>
 #include <QMutex>
-#include <QQuickImageProvider>
+#include <QQuickAsyncImageProvider>
 #include <QSet>
+#include <QThreadPool>
 
-// Decodes cliphist image entries in memory. Nothing is written to disk.
-// Requests arrive on QML's image-loading thread, so the cache is guarded.
-class ClipboardImageProvider : public QQuickImageProvider
+class ClipboardImageResponse;
+
+// Decodes cliphist image entries in memory. Decoding runs on a small worker
+// pool so the QML image-loading thread is never blocked by cliphist.
+class ClipboardImageProvider : public QQuickAsyncImageProvider
 {
-public:
-    ClipboardImageProvider();
+    Q_OBJECT
 
-    QImage requestImage(const QString &id, QSize *size, const QSize &requestedSize) override;
+public:
+    explicit ClipboardImageProvider(QString cliphistProgram = QStringLiteral("cliphist"));
+
+    QQuickImageResponse *requestImageResponse(const QString &id,
+                                              const QSize &requestedSize) override;
 
     void clearCache();
 
-private:
-    QImage decode(qint64 id);
+    QThreadPool *pool();
+    QString cliphistProgram() const;
+    quint64 generation() const;
 
+    QImage cachedImage(qint64 id) const;
+    bool failed(qint64 id) const;
+    void storeImage(qint64 id, const QImage &image);
+    void markFailed(qint64 id);
+    QImage decode(qint64 id, quint64 generation) const;
+
+private:
     static constexpr int CacheBudgetBytes = 16 * 1024 * 1024;
+    static constexpr int WorkerThreads = 2;
 
     mutable QMutex m_cacheMutex;
-    // Serialise cliphist + image decoding so scrolling through many image
-    // entries cannot start an unbounded number of decodes at once.
-    QMutex m_decodeMutex;
     QCache<qint64, QImage> m_cache{CacheBudgetBytes};
     QSet<qint64> m_failed;
+    QString m_cliphistProgram;
+    QThreadPool m_pool;
+    quint64 m_generation = 0;
 };

@@ -30,25 +30,31 @@ set(QT_QML_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/qml")
 include(cmake/AteriaQmlInstall.cmake)
 
 add_subdirectory(network)
+add_subdirectory(audio)
 add_subdirectory(bluetooth)
 add_subdirectory(wallpaper)
 add_subdirectory(niri)
 add_subdirectory(search)
 add_subdirectory(fonts)
+add_subdirectory(icons)
 add_subdirectory(session)
 add_subdirectory(clipboard)
+add_subdirectory(files)
 
 # Keep runtime plugins behind one target so the launcher avoids compiling
 # development-only targets from a test-enabled build tree.
 add_custom_target(ateria_native_modules
     DEPENDS
         ateria_networkplugin
+        ateria_audioplugin
         ateria_bluetoothplugin
         ateria_wallpaperplugin
         ateria_niriplugin
         ateria_searchplugin
         ateria_fontsplugin
+        ateria_iconsplugin
         ateria_sessionplugin
         ateria_clipboardplugin
+        ateria_filesplugin
         ateria_lock_guard
 )

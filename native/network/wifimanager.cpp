@@ -1,4 +1,5 @@
 #include "wifimanager.h"
+#include "wifisecurity.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -200,195 +201,69 @@ WifiManager::WifiManager(QObject *parent)
     m_refreshTimer.setTimerType(Qt::CoarseTimer);
     connect(&m_refreshTimer, &QTimer::timeout, this, &WifiManager::refresh);
 
-    // NetworkManager normally reports another state change while activating.
-    // This one-shot also resolves attempts which return to DISCONNECTED before
-    // the failure grace period expires, without keeping a polling timer alive.
-    m_activationCheckTimer.setSingleShot(true);
-    m_activationCheckTimer.setInterval(3000);
-    m_activationCheckTimer.setTimerType(Qt::CoarseTimer);
-    connect(&m_activationCheckTimer, &QTimer::timeout, this, &WifiManager::scheduleRefresh);
+    connect(&m_operation, &WifiOperationController::busyChanged,
+            this, &WifiManager::operationBusyChanged);
+    connect(&m_operation, &WifiOperationController::currentOperationChanged,
+            this, &WifiManager::currentOperationChanged);
+    connect(&m_operation, &WifiOperationController::failed,
+            this, [this](const QString &operation, const QString &message) {
+                setLastError(message);
+                emit operationFailed(operation, message);
+                scheduleRefresh();
+            });
+    connect(&m_operation, &WifiOperationController::activationCheckRequested,
+            this, &WifiManager::scheduleRefresh);
 
-    m_operationTimeout.setSingleShot(true);
-    m_operationTimeout.setInterval(60000);
-    connect(&m_operationTimeout, &QTimer::timeout, this, [this] {
-        failOperation(tr("The Wi-Fi operation timed out. Try again."));
+    m_wifiToggleTimer.setSingleShot(true);
+    m_wifiToggleTimer.setInterval(2500);
+    connect(&m_wifiToggleTimer, &QTimer::timeout, this, [this] {
+        if (!client() || m_pendingWifiEnabled < 0)
+            return;
+        const bool actual = nm_client_wireless_get_enabled(client());
+        if (actual != (m_pendingWifiEnabled != 0))
+            setLastError(tr("NetworkManager did not change the Wi-Fi state."));
+        m_pendingWifiEnabled = -1;
     });
 
-    initializeClient();
+    connect(&m_backend, &NetworkManagerClient::changed,
+            this, &WifiManager::scheduleRefresh);
+    connect(&m_backend, &NetworkManagerClient::readyChanged, this, [this] {
+        if (m_backend.ready())
+            refresh();
+    });
+    m_backend.initialize();
 }
 
 WifiManager::~WifiManager()
 {
     m_refreshTimer.stop();
-    m_activationCheckTimer.stop();
-    m_operationTimeout.stop();
+    m_wifiToggleTimer.stop();
 
     if (m_scanCancellable) {
         g_cancellable_cancel(m_scanCancellable);
         g_object_unref(m_scanCancellable);
         m_scanCancellable = nullptr;
     }
-    if (m_operationCancellable) {
-        g_cancellable_cancel(m_operationCancellable);
-        g_object_unref(m_operationCancellable);
-        m_operationCancellable = nullptr;
-    }
 
-    clearObjectSignals();
-    for (const auto &[object, handler] : std::as_const(m_clientSignalHandlers))
-        g_signal_handler_disconnect(object, handler);
-    m_clientSignalHandlers.clear();
-
-    if (m_client) {
-        g_object_unref(m_client);
-        m_client = nullptr;
-    }
 }
 
-void WifiManager::initializeClient()
+void WifiManager::handleWifiEnabledSet(GObject *source, GAsyncResult *result, gpointer userData)
 {
+    std::unique_ptr<AsyncContext> context(static_cast<AsyncContext *>(userData));
+    if (!context->manager)
+        return;
+
     GError *error = nullptr;
-    m_client = nm_client_new(nullptr, &error);
-    if (!m_client) {
-        setLastError(errorMessage(error, tr("The Wi-Fi service could not be started.")));
-        g_clear_error(&error);
-        return;
+    const bool success = nm_client_dbus_set_property_finish(NM_CLIENT(source), result, &error);
+    if (!success) {
+        context->manager->m_wifiToggleTimer.stop();
+        context->manager->m_pendingWifiEnabled = -1;
+        context->manager->setLastError(errorMessage(error,
+                                                    context->manager->tr("Could not change the Wi-Fi state.")));
+    } else {
+        context->manager->scheduleRefresh();
     }
-
-    connectClientSignals();
-    refresh();
-}
-
-void WifiManager::connectClientSignals()
-{
-    if (!m_client)
-        return;
-
-    auto connectNotify = [this](const char *signal) {
-        const gulong handler = g_signal_connect(m_client,
-                                                signal,
-                                                G_CALLBACK(WifiManager::handleClientChanged),
-                                                this);
-        if (handler != 0)
-            m_clientSignalHandlers.append({ G_OBJECT(m_client), handler });
-    };
-    auto connectObjectSignal = [this](const char *signal) {
-        if (g_signal_lookup(signal, G_OBJECT_TYPE(m_client)) == 0)
-            return;
-        const gulong handler = g_signal_connect(m_client,
-                                                signal,
-                                                G_CALLBACK(WifiManager::handleObjectArgumentChanged),
-                                                this);
-        if (handler != 0)
-            m_clientSignalHandlers.append({ G_OBJECT(m_client), handler });
-    };
-
-    connectNotify("notify::nm-running");
-    connectNotify("notify::wireless-enabled");
-    connectNotify("notify::wireless-hardware-enabled");
-    connectNotify("notify::connectivity");
-    connectNotify("notify::connectivity-check-available");
-    connectNotify("notify::primary-connection");
-    connectNotify("notify::activating-connection");
-    connectObjectSignal("device-added");
-    connectObjectSignal("device-removed");
-    connectObjectSignal("connection-added");
-    connectObjectSignal("connection-removed");
-    connectObjectSignal("active-connection-added");
-    connectObjectSignal("active-connection-removed");
-}
-
-void WifiManager::handleClientChanged(GObject *, GParamSpec *, gpointer userData)
-{
-    static_cast<WifiManager *>(userData)->scheduleRefresh();
-}
-
-void WifiManager::handleObjectChanged(GObject *, gpointer userData)
-{
-    static_cast<WifiManager *>(userData)->scheduleRefresh();
-}
-
-void WifiManager::handleObjectArgumentChanged(GObject *, gpointer, gpointer userData)
-{
-    static_cast<WifiManager *>(userData)->scheduleRefresh();
-}
-
-void WifiManager::clearObjectSignals()
-{
-    for (const auto &[object, handler] : std::as_const(m_objectSignalHandlers)) {
-        g_signal_handler_disconnect(object, handler);
-        g_object_unref(object);
-    }
-    m_objectSignalHandlers.clear();
-}
-
-void WifiManager::reconnectObjectSignals(NMDeviceWifi *selectedDevice)
-{
-    clearObjectSignals();
-
-    auto connectSignal = [this](GObject *object, const char *signal, GCallback callback) {
-        if (!object)
-            return;
-
-        const gulong handler = g_signal_connect(object, signal, callback, this);
-        if (handler == 0)
-            return;
-
-        g_object_ref(object);
-        m_objectSignalHandlers.append({ object, handler });
-    };
-    auto connectNotify = [&connectSignal](GObject *object, const char *property) {
-        connectSignal(object, property, G_CALLBACK(WifiManager::handleClientChanged));
-    };
-
-    const GPtrArray *devices = nm_client_get_devices(m_client);
-    if (devices) {
-        for (guint i = 0; i < devices->len; ++i) {
-            auto *device = NM_DEVICE(g_ptr_array_index(devices, i));
-            connectNotify(G_OBJECT(device), "notify::state");
-            connectNotify(G_OBJECT(device), "notify::active-connection");
-            connectNotify(G_OBJECT(device), "notify::managed");
-
-            if (nm_device_get_device_type(device) != NM_DEVICE_TYPE_WIFI)
-                continue;
-
-            auto *wifi = NM_DEVICE_WIFI(device);
-            connectNotify(G_OBJECT(wifi), "notify::active-access-point");
-            connectNotify(G_OBJECT(wifi), "notify::last-scan");
-            connectSignal(G_OBJECT(wifi),
-                          "access-point-added",
-                          G_CALLBACK(WifiManager::handleObjectArgumentChanged));
-            connectSignal(G_OBJECT(wifi),
-                          "access-point-removed",
-                          G_CALLBACK(WifiManager::handleObjectArgumentChanged));
-        }
-    }
-
-    if (selectedDevice) {
-        const GPtrArray *accessPoints = nm_device_wifi_get_access_points(selectedDevice);
-        if (accessPoints) {
-            for (guint i = 0; i < accessPoints->len; ++i) {
-                auto *accessPoint = NM_ACCESS_POINT(g_ptr_array_index(accessPoints, i));
-                connectNotify(G_OBJECT(accessPoint), "notify::strength");
-                connectNotify(G_OBJECT(accessPoint), "notify::frequency");
-                connectNotify(G_OBJECT(accessPoint), "notify::flags");
-                connectNotify(G_OBJECT(accessPoint), "notify::wpa-flags");
-                connectNotify(G_OBJECT(accessPoint), "notify::rsn-flags");
-                connectNotify(G_OBJECT(accessPoint), "notify::ssid");
-                connectNotify(G_OBJECT(accessPoint), "notify::bssid");
-            }
-        }
-    }
-
-    const GPtrArray *connections = nm_client_get_connections(m_client);
-    if (connections) {
-        for (guint i = 0; i < connections->len; ++i) {
-            auto *connection = NM_REMOTE_CONNECTION(g_ptr_array_index(connections, i));
-            connectSignal(G_OBJECT(connection),
-                          "changed",
-                          G_CALLBACK(WifiManager::handleObjectChanged));
-        }
-    }
+    g_clear_error(&error);
 }
 
 void WifiManager::scheduleRefresh()
@@ -400,10 +275,10 @@ void WifiManager::scheduleRefresh()
 QList<NMDeviceWifi *> WifiManager::wifiDeviceObjects() const
 {
     QList<NMDeviceWifi *> result;
-    if (!m_client)
+    if (!client())
         return result;
 
-    const GPtrArray *devices = nm_client_get_devices(m_client);
+    const GPtrArray *devices = nm_client_get_devices(client());
     if (!devices)
         return result;
 
@@ -413,6 +288,11 @@ QList<NMDeviceWifi *> WifiManager::wifiDeviceObjects() const
             result.append(NM_DEVICE_WIFI(device));
     }
     return result;
+}
+
+NMClient *WifiManager::client() const
+{
+    return m_backend.client();
 }
 
 NMDeviceWifi *WifiManager::selectedWifiDevice() const
@@ -425,9 +305,47 @@ NMDeviceWifi *WifiManager::selectedWifiDevice() const
     return nullptr;
 }
 
+NMAccessPoint *WifiManager::resolveAccessPoint(const QString &path) const
+{
+    if (path.isEmpty())
+        return nullptr;
+
+    NMDeviceWifi *device = selectedWifiDevice();
+    if (!device)
+        return nullptr;
+
+    const GPtrArray *accessPoints = nm_device_wifi_get_access_points(device);
+    if (!accessPoints)
+        return nullptr;
+
+    for (guint i = 0; i < accessPoints->len; ++i) {
+        auto *accessPoint = NM_ACCESS_POINT(g_ptr_array_index(accessPoints, i));
+        if (fromCString(nm_object_get_path(NM_OBJECT(accessPoint))) == path)
+            return accessPoint;
+    }
+    return nullptr;
+}
+
+NMRemoteConnection *WifiManager::resolveConnection(const QString &path) const
+{
+    if (path.isEmpty() || !client())
+        return nullptr;
+
+    const GPtrArray *connections = nm_client_get_connections(client());
+    if (!connections)
+        return nullptr;
+
+    for (guint i = 0; i < connections->len; ++i) {
+        auto *connection = NM_REMOTE_CONNECTION(g_ptr_array_index(connections, i));
+        if (fromCString(nm_object_get_path(NM_OBJECT(connection))) == path)
+            return connection;
+    }
+    return nullptr;
+}
+
 void WifiManager::refresh()
 {
-    if (!m_client)
+    if (!client())
         return;
 
     // A direct refresh satisfies any already queued reconciliation.
@@ -437,31 +355,36 @@ void WifiManager::refresh()
     const bool oldWifiConnected = m_wifiConnected;
     const bool oldWiredConnected = m_wiredConnected;
 
-    const bool newAvailable = nm_client_get_nm_running(m_client);
+    const bool newAvailable = nm_client_get_nm_running(client());
     if (m_available != newAvailable) {
         m_available = newAvailable;
         emit availableChanged();
     }
 
-    const bool newWifiEnabled = nm_client_wireless_get_enabled(m_client);
+    const bool newWifiEnabled = nm_client_wireless_get_enabled(client());
+    if (m_pendingWifiEnabled >= 0 && newWifiEnabled == (m_pendingWifiEnabled != 0)) {
+        m_wifiToggleTimer.stop();
+        m_pendingWifiEnabled = -1;
+        clearLastError();
+    }
     if (m_wifiEnabled != newWifiEnabled) {
         m_wifiEnabled = newWifiEnabled;
         emit wifiEnabledChanged();
     }
 
-    const bool newHardwareEnabled = nm_client_wireless_hardware_get_enabled(m_client);
+    const bool newHardwareEnabled = nm_client_wireless_hardware_get_enabled(client());
     if (m_wifiHardwareEnabled != newHardwareEnabled) {
         m_wifiHardwareEnabled = newHardwareEnabled;
         emit wifiHardwareEnabledChanged();
     }
 
-    const bool newCanCheck = nm_client_connectivity_check_get_available(m_client);
+    const bool newCanCheck = nm_client_connectivity_check_get_available(client());
     if (m_canCheckConnectivity != newCanCheck) {
         m_canCheckConnectivity = newCanCheck;
         emit canCheckConnectivityChanged();
     }
 
-    const int newConnectivity = nm_client_get_connectivity(m_client);
+    const int newConnectivity = nm_client_get_connectivity(client());
     if (m_connectivity != newConnectivity) {
         m_connectivity = newConnectivity;
         emit connectivityChanged();
@@ -504,7 +427,7 @@ void WifiManager::refresh()
 
     m_wifiConnected = false;
     m_wiredConnected = false;
-    const GPtrArray *allDevices = nm_client_get_devices(m_client);
+    const GPtrArray *allDevices = nm_client_get_devices(client());
     if (allDevices) {
         for (guint i = 0; i < allDevices->len; ++i) {
             auto *device = NM_DEVICE(g_ptr_array_index(allDevices, i));
@@ -531,7 +454,7 @@ void WifiManager::refresh()
         m_networks.replace({});
     }
     refreshSavedNetworks(selectedWifi);
-    reconnectObjectSignals(selectedWifi);
+    m_backend.setSelectedDevice(selectedWifi);
 
     if (m_connectedSsid != activeSsid) {
         m_connectedSsid = activeSsid;
@@ -557,48 +480,12 @@ void WifiManager::emitConnectedSignals(bool oldWifiConnected, bool oldWiredConne
 
 WifiManager::Security WifiManager::securityForAccessPoint(NMAccessPoint *accessPoint) const
 {
-    if (!accessPoint)
-        return UnknownSecurity;
-
-    const NM80211ApFlags flags = nm_access_point_get_flags(accessPoint);
-    const NM80211ApSecurityFlags wpa = nm_access_point_get_wpa_flags(accessPoint);
-    const NM80211ApSecurityFlags rsn = nm_access_point_get_rsn_flags(accessPoint);
-    const guint32 security = static_cast<guint32>(wpa) | static_cast<guint32>(rsn);
-
-    if (security & NM_802_11_AP_SEC_KEY_MGMT_SAE)
-        return Wpa3Personal;
-    if (security & (NM_802_11_AP_SEC_KEY_MGMT_OWE | NM_802_11_AP_SEC_KEY_MGMT_OWE_TM))
-        return Owe;
-    if (security & NM_802_11_AP_SEC_KEY_MGMT_802_1X)
-        return Enterprise;
-    if (security & NM_802_11_AP_SEC_KEY_MGMT_PSK)
-        return WpaPersonal;
-    if (flags & NM_802_11_AP_FLAGS_PRIVACY)
-        return Wep;
-    return Open;
+    return static_cast<Security>(WifiSecurity::forAccessPoint(accessPoint));
 }
 
 WifiManager::Security WifiManager::securityForConnection(NMConnection *connection) const
 {
-    if (!connection)
-        return UnknownSecurity;
-
-    auto *security = nm_connection_get_setting_wireless_security(connection);
-    if (!security)
-        return Open;
-
-    const QString keyManagement = fromCString(nm_setting_wireless_security_get_key_mgmt(security));
-    if (keyManagement == QStringLiteral("sae"))
-        return Wpa3Personal;
-    if (keyManagement == QStringLiteral("owe"))
-        return Owe;
-    if (keyManagement == QStringLiteral("wpa-eap") || keyManagement == QStringLiteral("ieee8021x"))
-        return Enterprise;
-    if (keyManagement == QStringLiteral("wpa-psk"))
-        return WpaPersonal;
-    if (nm_setting_wireless_security_get_wep_key(security, 0))
-        return Wep;
-    return UnknownSecurity;
+    return static_cast<Security>(WifiSecurity::forConnection(connection));
 }
 
 QString WifiManager::displaySsid(GBytes *ssid) const
@@ -650,6 +537,7 @@ void WifiManager::refreshNetworks(NMDeviceWifi *device)
                     entry.frequency = static_cast<int>(nm_access_point_get_frequency(accessPoint));
                     entry.bssid = fromCString(nm_access_point_get_bssid(accessPoint));
                     entry.accessPoint = accessPoint;
+                    entry.accessPointPath = fromCString(nm_object_get_path(NM_OBJECT(accessPoint)));
                 }
                 continue;
             }
@@ -665,13 +553,14 @@ void WifiManager::refreshNetworks(NMDeviceWifi *device)
             entry.bssid = fromCString(nm_access_point_get_bssid(accessPoint));
             entry.deviceName = fromCString(nm_device_get_iface(NM_DEVICE(device)));
             entry.accessPoint = accessPoint;
+            entry.accessPointPath = fromCString(nm_object_get_path(NM_OBJECT(accessPoint)));
             entry.hidden = false;
             entryById.insert(id, entries.size());
             entries.append(entry);
         }
     }
 
-    const GPtrArray *connections = nm_client_get_connections(m_client);
+    const GPtrArray *connections = nm_client_get_connections(client());
     const QString activeUuid = [&] {
         NMActiveConnection *active = nm_device_get_active_connection(NM_DEVICE(device));
         return active ? fromCString(nm_active_connection_get_uuid(active)) : QString();
@@ -693,6 +582,9 @@ void WifiManager::refreshNetworks(NMDeviceWifi *device)
         }
 
         entry.connection = selectedConnection;
+        entry.connectionPath = selectedConnection
+            ? fromCString(nm_object_get_path(NM_OBJECT(selectedConnection)))
+            : QString();
         entry.known = selectedConnection != nullptr;
         if (selectedConnection) {
             entry.profileUuid = fromCString(nm_connection_get_uuid(NM_CONNECTION(selectedConnection)));
@@ -706,8 +598,8 @@ void WifiManager::refreshNetworks(NMDeviceWifi *device)
             entry.connected = deviceState == NM_DEVICE_STATE_ACTIVATED && entry.id == activeId;
             entry.connecting = deviceIsConnecting(deviceState) && entry.id == activeId;
         }
-        if (m_operationBusy && m_currentOperation == QStringLiteral("connect")
-            && entry.id == m_pendingNetworkId) {
+        if (m_operation.busy() && m_operation.currentOperation() == QStringLiteral("connect")
+            && entry.id == m_operation.pendingNetworkId()) {
             entry.connecting = true;
         }
     }
@@ -730,7 +622,7 @@ void WifiManager::refreshNetworks(NMDeviceWifi *device)
 void WifiManager::refreshSavedNetworks(NMDeviceWifi *device)
 {
     QList<WifiNetworkEntry> entries;
-    if (!m_client) {
+    if (!client()) {
         m_savedNetworks.replace({});
         return;
     }
@@ -744,7 +636,7 @@ void WifiManager::refreshSavedNetworks(NMDeviceWifi *device)
                               nm_device_get_state(NM_DEVICE(wifiDevice)));
     }
 
-    const GPtrArray *connections = nm_client_get_connections(m_client);
+    const GPtrArray *connections = nm_client_get_connections(client());
     if (!connections) {
         m_savedNetworks.replace({});
         return;
@@ -781,14 +673,15 @@ void WifiManager::refreshSavedNetworks(NMDeviceWifi *device)
         entry.deviceName = device ? fromCString(nm_device_get_iface(NM_DEVICE(device))) : QString();
         entry.profileUuid = uuid;
         entry.connection = connection;
+        entry.connectionPath = fromCString(nm_object_get_path(NM_OBJECT(connection)));
 
         const auto active = activeProfiles.constFind(uuid);
         if (active != activeProfiles.cend()) {
             entry.connected = *active == NM_DEVICE_STATE_ACTIVATED;
             entry.connecting = deviceIsConnecting(*active);
         }
-        if (m_operationBusy && m_currentOperation == QStringLiteral("connect")
-            && entry.id == m_pendingNetworkId) {
+        if (m_operation.busy() && m_operation.currentOperation() == QStringLiteral("connect")
+            && entry.id == m_operation.pendingNetworkId()) {
             entry.connecting = true;
         }
 
@@ -804,6 +697,7 @@ void WifiManager::refreshSavedNetworks(NMDeviceWifi *device)
                 entry.frequency = static_cast<int>(nm_access_point_get_frequency(accessPoint));
                 entry.bssid = fromCString(nm_access_point_get_bssid(accessPoint));
                 entry.accessPoint = accessPoint;
+                entry.accessPointPath = fromCString(nm_object_get_path(NM_OBJECT(accessPoint)));
             }
         }
 
@@ -829,7 +723,7 @@ const WifiNetworkEntry *WifiManager::network(const QString &networkIdValue) cons
 
 bool WifiManager::setWifiEnabled(bool enabled)
 {
-    if (!m_client || !m_available) {
+    if (!client() || !m_available) {
         setLastError(tr("The Wi-Fi service is unavailable."));
         return false;
     }
@@ -838,9 +732,25 @@ bool WifiManager::setWifiEnabled(bool enabled)
         return false;
     }
 
+    if (m_wifiEnabled == enabled)
+        return true;
+
     clearLastError();
-    g_object_set(G_OBJECT(m_client), NM_CLIENT_WIRELESS_ENABLED, enabled, nullptr);
-    scheduleRefresh();
+    m_pendingWifiEnabled = enabled ? 1 : 0;
+    m_wifiToggleTimer.start();
+
+    GVariant *value = g_variant_ref_sink(g_variant_new_boolean(enabled));
+    auto *context = new AsyncContext { QPointer<WifiManager>(this), {}, {}, 0 };
+    nm_client_dbus_set_property(client(),
+                                "/org/freedesktop/NetworkManager",
+                                "org.freedesktop.NetworkManager",
+                                "WirelessEnabled",
+                                value,
+                                5000,
+                                nullptr,
+                                WifiManager::handleWifiEnabledSet,
+                                context);
+    g_variant_unref(value);
     return true;
 }
 
@@ -864,7 +774,15 @@ bool WifiManager::selectDevice(const QString &interfaceName)
 bool WifiManager::requestScan()
 {
     NMDeviceWifi *device = selectedWifiDevice();
-    if (!device || !m_wifiEnabled || m_scanInFlight)
+    if (!device) {
+        setLastError(tr("No Wi-Fi adapter is available."));
+        return false;
+    }
+    if (!m_wifiEnabled) {
+        setLastError(tr("Wi-Fi is turned off."));
+        return false;
+    }
+    if (m_scanInFlight)
         return false;
 
     // NetworkManager reports wireless-enabled before the device finishes
@@ -915,11 +833,11 @@ void WifiManager::handleScanFinished(GObject *source, GAsyncResult *result, gpoi
 
 bool WifiManager::checkConnectivity()
 {
-    if (!m_client || !m_canCheckConnectivity)
+    if (!client() || !m_canCheckConnectivity)
         return false;
 
     auto *context = new AsyncContext { QPointer<WifiManager>(this), {}, {}, 0 };
-    nm_client_check_connectivity_async(m_client, nullptr, WifiManager::handleConnectivityFinished, context);
+    nm_client_check_connectivity_async(client(), nullptr, WifiManager::handleConnectivityFinished, context);
     return true;
 }
 
@@ -938,57 +856,12 @@ void WifiManager::handleConnectivityFinished(GObject *source, GAsyncResult *resu
 
 QString WifiManager::validatePassword(int securityValue, const QString &password) const
 {
-    if (password.contains(u'\n') || password.contains(u'\r'))
-        return tr("The password cannot contain a newline");
-
-    const Security security = static_cast<Security>(securityValue);
-    if (security == WpaPersonal) {
-        const bool passphrase = password.size() >= 8 && password.size() <= 63;
-        const bool rawKey = password.size() == 64
-            && std::all_of(password.cbegin(), password.cend(), [](QChar character) {
-                   const ushort value = character.unicode();
-                   return (value >= '0' && value <= '9') || (value >= 'a' && value <= 'f')
-                       || (value >= 'A' && value <= 'F');
-               });
-        if (!passphrase && !rawKey)
-            return tr("A WPA password must contain 8–63 characters or be a 64-digit hexadecimal key");
-    } else if (security == Wpa3Personal) {
-        if (password.isEmpty() || password.size() > 63)
-            return tr("A WPA3 password must contain 1–63 characters");
-    } else if (security == Wep) {
-        const int size = password.size();
-        const bool asciiKey = size == 5 || size == 13;
-        const bool hexKey = (size == 10 || size == 26)
-            && std::all_of(password.cbegin(), password.cend(), [](QChar character) {
-                   const ushort value = character.unicode();
-                   return (value >= '0' && value <= '9') || (value >= 'a' && value <= 'f')
-                       || (value >= 'A' && value <= 'F');
-               });
-        if (!asciiKey && !hexKey)
-            return tr("A WEP key must contain 5 or 13 characters, or 10 or 26 hexadecimal digits");
-    }
-    return {};
+    return WifiSecurity::validate(static_cast<WifiSecurity::Type>(securityValue), password);
 }
 
 QString WifiManager::securityLabel(int securityValue) const
 {
-    switch (static_cast<Security>(securityValue)) {
-    case Open:
-        return tr("Open");
-    case Wep:
-        return tr("WEP");
-    case WpaPersonal:
-        return tr("WPA/WPA2 Personal");
-    case Wpa3Personal:
-        return tr("WPA3 Personal");
-    case Owe:
-        return tr("Enhanced Open");
-    case Enterprise:
-        return tr("Enterprise");
-    case UnknownSecurity:
-        return tr("Unknown security");
-    }
-    return tr("Unknown security");
+    return WifiSecurity::label(static_cast<WifiSecurity::Type>(securityValue));
 }
 
 NMConnection *WifiManager::createConnection(const QString &ssid,
@@ -997,89 +870,8 @@ NMConnection *WifiManager::createConnection(const QString &ssid,
                                              Security security,
                                              bool hidden) const
 {
-    NMConnection *connection = nm_simple_connection_new();
-
-    auto *connectionSetting = NM_SETTING_CONNECTION(nm_setting_connection_new());
-    const QByteArray connectionId = ssid.toUtf8();
-    const QByteArray uuid = QUuid::createUuid().toString(QUuid::WithoutBraces).toUtf8();
-    g_object_set(G_OBJECT(connectionSetting),
-                 NM_SETTING_CONNECTION_ID,
-                 connectionId.constData(),
-                 NM_SETTING_CONNECTION_UUID,
-                 uuid.constData(),
-                 NM_SETTING_CONNECTION_TYPE,
-                 NM_SETTING_WIRELESS_SETTING_NAME,
-                 NM_SETTING_CONNECTION_AUTOCONNECT,
-                 TRUE,
-                 nullptr);
-    const char *userName = g_get_user_name();
-    if (userName && *userName)
-        nm_setting_connection_add_permission(connectionSetting, "user", userName, nullptr);
-    nm_connection_add_setting(connection, NM_SETTING(connectionSetting));
-
-    auto *wirelessSetting = NM_SETTING_WIRELESS(nm_setting_wireless_new());
-    GBytes *ssidValue = g_bytes_new(ssidBytes.constData(), static_cast<gsize>(ssidBytes.size()));
-    g_object_set(G_OBJECT(wirelessSetting),
-                 NM_SETTING_WIRELESS_SSID,
-                 ssidValue,
-                 NM_SETTING_WIRELESS_MODE,
-                 NM_SETTING_WIRELESS_MODE_INFRA,
-                 NM_SETTING_WIRELESS_HIDDEN,
-                 hidden,
-                 nullptr);
-    g_bytes_unref(ssidValue);
-    nm_connection_add_setting(connection, NM_SETTING(wirelessSetting));
-
-    if (security != Open) {
-        auto *securitySetting = NM_SETTING_WIRELESS_SECURITY(nm_setting_wireless_security_new());
-        const QByteArray encodedPassword = password.toUtf8();
-        switch (security) {
-        case Wep:
-            g_object_set(G_OBJECT(securitySetting),
-                         NM_SETTING_WIRELESS_SECURITY_KEY_MGMT,
-                         "none",
-                         NM_SETTING_WIRELESS_SECURITY_WEP_KEY_TYPE,
-                         NM_WEP_KEY_TYPE_KEY,
-                         nullptr);
-            nm_setting_wireless_security_set_wep_key(securitySetting, 0, encodedPassword.constData());
-            break;
-        case WpaPersonal:
-            g_object_set(G_OBJECT(securitySetting),
-                         NM_SETTING_WIRELESS_SECURITY_KEY_MGMT,
-                         "wpa-psk",
-                         NM_SETTING_WIRELESS_SECURITY_PSK,
-                         encodedPassword.constData(),
-                         nullptr);
-            break;
-        case Wpa3Personal:
-            g_object_set(G_OBJECT(securitySetting),
-                         NM_SETTING_WIRELESS_SECURITY_KEY_MGMT,
-                         "sae",
-                         NM_SETTING_WIRELESS_SECURITY_PSK,
-                         encodedPassword.constData(),
-                         nullptr);
-            break;
-        case Owe:
-            g_object_set(G_OBJECT(securitySetting), NM_SETTING_WIRELESS_SECURITY_KEY_MGMT, "owe", nullptr);
-            break;
-        case Enterprise:
-        case UnknownSecurity:
-        case Open:
-            g_object_unref(securitySetting);
-            g_object_unref(connection);
-            return nullptr;
-        }
-        nm_connection_add_setting(connection, NM_SETTING(securitySetting));
-    }
-
-    auto *ipv4 = NM_SETTING_IP_CONFIG(nm_setting_ip4_config_new());
-    g_object_set(G_OBJECT(ipv4), NM_SETTING_IP_CONFIG_METHOD, NM_SETTING_IP4_CONFIG_METHOD_AUTO, nullptr);
-    nm_connection_add_setting(connection, NM_SETTING(ipv4));
-
-    auto *ipv6 = NM_SETTING_IP_CONFIG(nm_setting_ip6_config_new());
-    g_object_set(G_OBJECT(ipv6), NM_SETTING_IP_CONFIG_METHOD, NM_SETTING_IP6_CONFIG_METHOD_AUTO, nullptr);
-    nm_connection_add_setting(connection, NM_SETTING(ipv6));
-    return connection;
+    return WifiSecurity::createConnection(ssid, ssidBytes, password,
+                                          static_cast<WifiSecurity::Type>(security), hidden);
 }
 
 bool WifiManager::connectNetwork(const QString &networkIdValue)
@@ -1120,18 +912,35 @@ bool WifiManager::activateEntry(const WifiNetworkEntry &entry, const QString &pa
         setLastError(tr("No Wi-Fi adapter is available."));
         return false;
     }
-    if (entry.connection && password.isEmpty()) {
+
+    NMAccessPoint *accessPoint = entry.accessPointPath.isEmpty()
+        ? entry.accessPoint
+        : resolveAccessPoint(entry.accessPointPath);
+    if (!entry.accessPointPath.isEmpty() && !accessPoint) {
+        setLastError(tr("The Wi-Fi network is no longer available."));
+        return false;
+    }
+
+    NMRemoteConnection *connection = entry.connectionPath.isEmpty()
+        ? entry.connection
+        : resolveConnection(entry.connectionPath);
+    if (!entry.connectionPath.isEmpty() && !connection) {
+        setLastError(tr("The saved Wi-Fi network is no longer available."));
+        return false;
+    }
+
+    if (connection && password.isEmpty()) {
         if (!beginOperation(QStringLiteral("connect"), entry.id, entry.ssid))
             return false;
         auto *context = new AsyncContext {
-            QPointer<WifiManager>(this), entry.id, entry.ssid, m_operationGeneration
+            QPointer<WifiManager>(this), entry.id, entry.ssid, m_operation.generation()
         };
-        const char *specific = entry.accessPoint ? nm_object_get_path(NM_OBJECT(entry.accessPoint)) : nullptr;
-        nm_client_activate_connection_async(m_client,
-                                            NM_CONNECTION(entry.connection),
+        const char *specific = accessPoint ? nm_object_get_path(NM_OBJECT(accessPoint)) : nullptr;
+        nm_client_activate_connection_async(client(),
+                                            NM_CONNECTION(connection),
                                             NM_DEVICE(device),
                                             specific,
-                                            m_operationCancellable,
+                                            m_operation.cancellable(),
                                             WifiManager::handleActivationFinished,
                                             context);
         return true;
@@ -1142,7 +951,7 @@ bool WifiManager::activateEntry(const WifiNetworkEntry &entry, const QString &pa
                        password,
                        static_cast<Security>(entry.security),
                        false,
-                       entry.accessPoint);
+                       accessPoint);
 }
 
 bool WifiManager::activateNew(const QString &id,
@@ -1178,13 +987,13 @@ bool WifiManager::activateNew(const QString &id,
         return false;
     }
 
-    auto *context = new AsyncContext { QPointer<WifiManager>(this), id, ssid, m_operationGeneration };
+    auto *context = new AsyncContext { QPointer<WifiManager>(this), id, ssid, m_operation.generation() };
     const char *specific = accessPoint ? nm_object_get_path(NM_OBJECT(accessPoint)) : nullptr;
-    nm_client_add_and_activate_connection_async(m_client,
+    nm_client_add_and_activate_connection_async(client(),
                                                 connection,
                                                 NM_DEVICE(device),
                                                 specific,
-                                                m_operationCancellable,
+                                                m_operation.cancellable(),
                                                 WifiManager::handleAddActivationFinished,
                                                 context);
     g_object_unref(connection);
@@ -1230,7 +1039,7 @@ void WifiManager::handleActivationFinished(GObject *source, GAsyncResult *result
     if (active)
         g_object_unref(active);
     if (context->manager
-        && context->operationGeneration == context->manager->m_operationGeneration) {
+        && context->manager->m_operation.isCurrent(context->operationGeneration)) {
         if (error)
             context->manager->failOperation(errorMessage(error, context->manager->tr("Could not connect to the Wi-Fi network.")));
         else
@@ -1247,7 +1056,7 @@ void WifiManager::handleAddActivationFinished(GObject *source, GAsyncResult *res
     if (active)
         g_object_unref(active);
     if (context->manager
-        && context->operationGeneration == context->manager->m_operationGeneration) {
+        && context->manager->m_operation.isCurrent(context->operationGeneration)) {
         if (error)
             context->manager->failOperation(errorMessage(error, context->manager->tr("Could not save and connect to the Wi-Fi network.")));
         else
@@ -1268,10 +1077,10 @@ bool WifiManager::disconnectNetwork(const QString &networkIdValue)
         return false;
 
     auto *context = new AsyncContext {
-        QPointer<WifiManager>(this), entry->id, entry->ssid, m_operationGeneration
+        QPointer<WifiManager>(this), entry->id, entry->ssid, m_operation.generation()
     };
     nm_device_disconnect_async(NM_DEVICE(device),
-                               m_operationCancellable,
+                               m_operation.cancellable(),
                                WifiManager::handleDisconnectFinished,
                                context);
     return true;
@@ -1283,12 +1092,12 @@ void WifiManager::handleDisconnectFinished(GObject *source, GAsyncResult *result
     GError *error = nullptr;
     const bool success = nm_device_disconnect_finish(NM_DEVICE(source), result, &error);
     if (context->manager
-        && context->operationGeneration == context->manager->m_operationGeneration) {
+        && context->manager->m_operation.isCurrent(context->operationGeneration)) {
         WifiManager *manager = context->manager;
         if (!success)
             manager->failOperation(errorMessage(error, manager->tr("Could not disconnect from the Wi-Fi network.")));
         else {
-            const QString id = manager->m_pendingNetworkId;
+            const QString id = manager->m_operation.pendingNetworkId();
             manager->finishOperation();
             emit manager->networkDisconnected(id);
             manager->scheduleRefresh();
@@ -1300,7 +1109,10 @@ void WifiManager::handleDisconnectFinished(GObject *source, GAsyncResult *result
 bool WifiManager::forgetNetwork(const QString &networkIdValue)
 {
     const WifiNetworkEntry *entry = network(networkIdValue);
-    if (!entry || !entry->connection) {
+    NMRemoteConnection *connection = entry && !entry->connectionPath.isEmpty()
+        ? resolveConnection(entry->connectionPath)
+        : (entry ? entry->connection : nullptr);
+    if (!entry || !connection) {
         setLastError(tr("This Wi-Fi network is not saved."));
         return false;
     }
@@ -1308,10 +1120,10 @@ bool WifiManager::forgetNetwork(const QString &networkIdValue)
         return false;
 
     auto *context = new AsyncContext {
-        QPointer<WifiManager>(this), entry->id, entry->ssid, m_operationGeneration
+        QPointer<WifiManager>(this), entry->id, entry->ssid, m_operation.generation()
     };
-    nm_remote_connection_delete_async(entry->connection,
-                                      m_operationCancellable,
+    nm_remote_connection_delete_async(connection,
+                                      m_operation.cancellable(),
                                       WifiManager::handleDeleteFinished,
                                       context);
     return true;
@@ -1323,12 +1135,12 @@ void WifiManager::handleDeleteFinished(GObject *source, GAsyncResult *result, gp
     GError *error = nullptr;
     const bool success = nm_remote_connection_delete_finish(NM_REMOTE_CONNECTION(source), result, &error);
     if (context->manager
-        && context->operationGeneration == context->manager->m_operationGeneration) {
+        && context->manager->m_operation.isCurrent(context->operationGeneration)) {
         WifiManager *manager = context->manager;
         if (!success)
             manager->failOperation(errorMessage(error, manager->tr("Could not forget the Wi-Fi network.")));
         else {
-            const QString id = manager->m_pendingNetworkId;
+            const QString id = manager->m_operation.pendingNetworkId();
             manager->finishOperation();
             emit manager->networkForgotten(id);
             manager->scheduleRefresh();
@@ -1340,11 +1152,14 @@ void WifiManager::handleDeleteFinished(GObject *source, GAsyncResult *result, gp
 bool WifiManager::setAutoconnect(const QString &networkIdValue, bool enabled)
 {
     const WifiNetworkEntry *entry = network(networkIdValue);
-    if (!entry || !entry->connection) {
+    NMRemoteConnection *connection = entry && !entry->connectionPath.isEmpty()
+        ? resolveConnection(entry->connectionPath)
+        : (entry ? entry->connection : nullptr);
+    if (!entry || !connection) {
         setLastError(tr("This Wi-Fi network is not saved."));
         return false;
     }
-    auto *setting = nm_connection_get_setting_connection(NM_CONNECTION(entry->connection));
+    auto *setting = nm_connection_get_setting_connection(NM_CONNECTION(connection));
     if (!setting) {
         setLastError(tr("The saved Wi-Fi settings are invalid."));
         return false;
@@ -1352,27 +1167,46 @@ bool WifiManager::setAutoconnect(const QString &networkIdValue, bool enabled)
     if (!beginOperation(QStringLiteral("autoconnect"), entry->id, entry->ssid))
         return false;
 
-    g_object_set(G_OBJECT(setting), NM_SETTING_CONNECTION_AUTOCONNECT, enabled, nullptr);
+    NMConnection *updated = nm_simple_connection_new_clone(NM_CONNECTION(connection));
+    auto *updatedSetting = nm_connection_get_setting_connection(updated);
+    if (!updatedSetting) {
+        g_object_unref(updated);
+        setLastError(tr("The saved Wi-Fi settings are invalid."));
+        return false;
+    }
+    g_object_set(G_OBJECT(updatedSetting), NM_SETTING_CONNECTION_AUTOCONNECT, enabled, nullptr);
+
+    GVariant *settings = nm_connection_to_dbus(updated, NM_CONNECTION_SERIALIZE_ALL);
+    g_object_unref(updated);
+
     auto *context = new AsyncContext {
-        QPointer<WifiManager>(this), entry->id, entry->ssid, m_operationGeneration
+        QPointer<WifiManager>(this), entry->id, entry->ssid, m_operation.generation()
     };
     context->requestedAutoconnect = enabled;
-    nm_remote_connection_commit_changes_async(entry->connection,
-                                              TRUE,
-                                              m_operationCancellable,
-                                              WifiManager::handleCommitFinished,
-                                              context);
+    nm_remote_connection_update2(connection,
+                                 settings,
+                                 NM_SETTINGS_UPDATE2_FLAG_TO_DISK,
+                                 nullptr,
+                                 m_operation.cancellable(),
+                                 WifiManager::handleUpdateFinished,
+                                 context);
+    g_variant_unref(settings);
     return true;
 }
 
-void WifiManager::handleCommitFinished(GObject *source, GAsyncResult *result, gpointer userData)
+void WifiManager::handleUpdateFinished(GObject *source, GAsyncResult *result, gpointer userData)
 {
     std::unique_ptr<AsyncContext> context(static_cast<AsyncContext *>(userData));
     GError *error = nullptr;
-    const bool success = nm_remote_connection_commit_changes_finish(NM_REMOTE_CONNECTION(source), result, &error);
+    GVariant *settings = nm_remote_connection_update2_finish(NM_REMOTE_CONNECTION(source),
+                                                             result,
+                                                             &error);
+    if (settings)
+        g_variant_unref(settings);
+
     if (context->manager
-        && context->operationGeneration == context->manager->m_operationGeneration) {
-        if (!success)
+        && context->manager->m_operation.isCurrent(context->operationGeneration)) {
+        if (error)
             context->manager->failOperation(errorMessage(error, context->manager->tr("Could not update the saved Wi-Fi network.")));
         else {
             WifiManager *manager = context->manager;
@@ -1388,37 +1222,25 @@ void WifiManager::handleCommitFinished(GObject *source, GAsyncResult *result, gp
 
 bool WifiManager::beginOperation(const QString &operation, const QString &networkIdValue, const QString &ssid)
 {
-    if (m_operationBusy) {
+    if (!m_operation.begin(operation, networkIdValue, ssid)) {
         setLastError(tr("Another Wi-Fi operation is already in progress."));
         return false;
     }
 
     clearLastError();
-    m_operationCancellable = g_cancellable_new();
-    ++m_operationGeneration;
-    m_operationBusy = true;
-    m_activationAccepted = false;
-    m_currentOperation = operation;
-    m_pendingNetworkId = networkIdValue;
-    m_pendingSsid = ssid;
-    emit operationBusyChanged();
-    emit currentOperationChanged();
-    m_operationTimeout.start();
     scheduleRefresh();
     return true;
 }
 
 void WifiManager::markActivationAccepted()
 {
-    m_activationAccepted = true;
-    m_activationElapsed.restart();
-    m_activationCheckTimer.start();
+    m_operation.markActivationAccepted();
     scheduleRefresh();
 }
 
 void WifiManager::updateActivationState(NMDeviceWifi *device)
 {
-    if (!m_operationBusy || m_currentOperation != QStringLiteral("connect") || !m_activationAccepted)
+    if (!m_operation.busy() || m_operation.currentOperation() != QStringLiteral("connect") || !m_operation.activationAccepted())
         return;
 
     const NMDeviceState state = nm_device_get_state(NM_DEVICE(device));
@@ -1430,18 +1252,18 @@ void WifiManager::updateActivationState(NMDeviceWifi *device)
     const QString activeProfileId = activeConnection
         ? QStringLiteral("profile:") + fromCString(nm_active_connection_get_uuid(activeConnection))
         : QString();
-    const bool requestedNetworkIsActive = activeNetworkId == m_pendingNetworkId
-        || activeProfileId == m_pendingNetworkId;
+    const bool requestedNetworkIsActive = activeNetworkId == m_operation.pendingNetworkId()
+        || activeProfileId == m_operation.pendingNetworkId();
     if (state == NM_DEVICE_STATE_ACTIVATED && requestedNetworkIsActive) {
-        const QString id = m_pendingNetworkId;
-        const QString ssid = m_pendingSsid;
+        const QString id = m_operation.pendingNetworkId();
+        const QString ssid = m_operation.pendingSsid();
         finishOperation();
         emit networkConnected(id, ssid);
         checkConnectivity();
         return;
     }
     if (state == NM_DEVICE_STATE_FAILED
-        || (m_activationElapsed.hasExpired(3000) && state <= NM_DEVICE_STATE_DISCONNECTED)) {
+        || (m_operation.activationElapsed().hasExpired(3000) && state <= NM_DEVICE_STATE_DISCONNECTED)) {
         const NMDeviceStateReason reason = nm_device_get_state_reason(NM_DEVICE(device));
         failOperation(activationFailureMessage(reason));
     }
@@ -1449,42 +1271,17 @@ void WifiManager::updateActivationState(NMDeviceWifi *device)
 
 void WifiManager::finishOperation()
 {
-    m_operationTimeout.stop();
-    m_activationCheckTimer.stop();
-    if (m_operationCancellable) {
-        g_object_unref(m_operationCancellable);
-        m_operationCancellable = nullptr;
-    }
-    const bool wasBusy = m_operationBusy;
-    const bool hadOperation = !m_currentOperation.isEmpty();
-    m_operationBusy = false;
-    m_activationAccepted = false;
-    m_currentOperation.clear();
-    m_pendingNetworkId.clear();
-    m_pendingSsid.clear();
-    ++m_operationGeneration;
-    if (wasBusy)
-        emit operationBusyChanged();
-    if (hadOperation)
-        emit currentOperationChanged();
+    m_operation.finish();
 }
 
 void WifiManager::failOperation(const QString &message)
 {
-    const QString operation = m_currentOperation;
-    finishOperation();
-    setLastError(message);
-    emit operationFailed(operation, message);
-    scheduleRefresh();
+    m_operation.fail(message);
 }
 
 void WifiManager::cancelOperation()
 {
-    if (!m_operationBusy)
-        return;
-    if (m_operationCancellable)
-        g_cancellable_cancel(m_operationCancellable);
-    failOperation(tr("The Wi-Fi operation was cancelled."));
+    m_operation.cancel();
 }
 
 void WifiManager::setLastError(const QString &message)

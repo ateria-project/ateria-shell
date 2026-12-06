@@ -21,8 +21,11 @@ void FontRegistry::apply(const QString &uiFamily, const QString &emojiFamilies)
         : QGuiApplication::font();
 
     if (!family.isEmpty()) {
-        if (!QFontDatabase::hasFamily(family))
-            qCWarning(logFontRegistry).noquote() << "Unknown interface font family:" << family;
+        if (!QFontDatabase::hasFamily(family)) {
+            qCWarning(logFontRegistry).noquote()
+                << "Unknown interface font family:" << family
+                << "- install Google Sans or choose an installed family in Settings";
+        }
 
         font.setFamilies({family});
     }

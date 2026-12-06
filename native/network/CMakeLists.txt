@@ -9,6 +9,12 @@ qt_add_qml_module(ateria_network
         wifimanager.h
         wifinetworkmodel.cpp
         wifinetworkmodel.h
+        wifisecurity.cpp
+        wifisecurity.h
+        networkmanagerclient.cpp
+        networkmanagerclient.h
+        wifioperationcontroller.cpp
+        wifioperationcontroller.h
 )
 
 ateria_install_qml_module(ateria_network)
@@ -27,3 +33,7 @@ target_compile_definitions(ateria_network
 )
 
 target_compile_options(ateria_network PRIVATE -Wall -Wextra -Wpedantic)
+
+if(ATERIA_BUILD_TESTS)
+    add_subdirectory(tests)
+endif()

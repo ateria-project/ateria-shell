@@ -1,0 +1,57 @@
+#!/bin/sh
+# Install or inspect the dedicated Ateria PAM stack.
+#
+# The shell can use the bundled development copy from assets/pam.d, but a
+# root-owned /etc/pam.d/ateria-lock is required for a real session lock.
+set -eu
+
+source_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+source_file="$source_root/assets/pam.d/ateria-lock"
+target=/etc/pam.d/ateria-lock
+
+status() {
+    if [ -f "$target" ]; then
+        printf 'Installed: %s\n' "$target"
+        ls -l "$target"
+    else
+        printf 'Not installed: %s\n' "$target"
+        printf 'The shell will use the bundled development copy at %s\n' "$source_file"
+        return 1
+    fi
+}
+
+case "${1:-status}" in
+    status)
+        status
+        ;;
+    install)
+        if [ "$(id -u)" -ne 0 ]; then
+            if command -v sudo >/dev/null 2>&1; then
+                exec sudo "$0" install
+            fi
+            printf 'Installing the PAM stack requires root.\n' >&2
+            exit 1
+        fi
+        [ -r "$source_file" ] || {
+            printf 'Missing PAM stack: %s\n' "$source_file" >&2
+            exit 1
+        }
+        install -Dm644 "$source_file" "$target"
+        printf 'Installed %s\n' "$target"
+        ;;
+    uninstall)
+        if [ "$(id -u)" -ne 0 ]; then
+            if command -v sudo >/dev/null 2>&1; then
+                exec sudo "$0" uninstall
+            fi
+            printf 'Removing the PAM stack requires root.\n' >&2
+            exit 1
+        fi
+        rm -f "$target"
+        printf 'Removed %s\n' "$target"
+        ;;
+    *)
+        printf 'usage: %s {status|install|uninstall}\n' "$0" >&2
+        exit 2
+        ;;
+esac

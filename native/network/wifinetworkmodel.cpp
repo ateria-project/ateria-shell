@@ -1,5 +1,6 @@
 #include "wifinetworkmodel.h"
 
+#include <QHash>
 #include <QVariant>
 
 #include <algorithm>
@@ -13,7 +14,8 @@ bool WifiNetworkEntry::operator==(const WifiNetworkEntry &other) const
         && autoconnect == other.autoconnect && hidden == other.hidden
         && frequency == other.frequency && bssid == other.bssid
         && deviceName == other.deviceName && profileUuid == other.profileUuid
-        && accessPoint == other.accessPoint && connection == other.connection;
+        && accessPointPath == other.accessPointPath
+        && connectionPath == other.connectionPath;
 }
 
 WifiNetworkModel::WifiNetworkModel(QObject *parent)
@@ -105,13 +107,15 @@ void WifiNetworkModel::replace(QList<WifiNetworkEntry> entries)
 
     const int oldCount = m_entries.size();
 
-    // Reconcile by stable ID instead of resetting the model. A model reset
-    // destroys every QML delegate, including an open per-network popup.
+    QHash<QString, int> incomingRows;
+    incomingRows.reserve(entries.size());
+    for (int row = 0; row < entries.size(); ++row)
+        incomingRows.insert(entries.at(row).id, row);
+
+    // Remove rows that disappeared. Iterating backwards keeps the remaining
+    // row indexes valid until the next step.
     for (int row = m_entries.size() - 1; row >= 0; --row) {
-        const bool remains = std::any_of(entries.cbegin(), entries.cend(), [this, row](const WifiNetworkEntry &entry) {
-            return entry.id == m_entries.at(row).id;
-        });
-        if (remains)
+        if (incomingRows.contains(m_entries.at(row).id))
             continue;
 
         beginRemoveRows({}, row, row);
@@ -119,20 +123,24 @@ void WifiNetworkModel::replace(QList<WifiNetworkEntry> entries)
         endRemoveRows();
     }
 
+    // Reconcile by stable ID instead of resetting the model. A model reset
+    // destroys every QML delegate, including an open per-network popup.
+    QHash<QString, int> currentRows;
+    currentRows.reserve(m_entries.size());
+    for (int row = 0; row < m_entries.size(); ++row)
+        currentRows.insert(m_entries.at(row).id, row);
+
     for (int targetRow = 0; targetRow < entries.size(); ++targetRow) {
         const WifiNetworkEntry &newEntry = entries.at(targetRow);
-        int currentRow = -1;
-        for (int row = targetRow; row < m_entries.size(); ++row) {
-            if (m_entries.at(row).id == newEntry.id) {
-                currentRow = row;
-                break;
-            }
-        }
+        const int currentRow = currentRows.value(newEntry.id, -1);
 
         if (currentRow < 0) {
             beginInsertRows({}, targetRow, targetRow);
             m_entries.insert(targetRow, newEntry);
             endInsertRows();
+
+            for (int row = targetRow; row < m_entries.size(); ++row)
+                currentRows.insert(m_entries.at(row).id, row);
             continue;
         }
 
@@ -140,19 +148,21 @@ void WifiNetworkModel::replace(QList<WifiNetworkEntry> entries)
             beginMoveRows({}, currentRow, currentRow, {}, targetRow);
             m_entries.move(currentRow, targetRow);
             endMoveRows();
+
+            const int first = std::min(currentRow, targetRow);
+            const int last = std::max(currentRow, targetRow);
+            for (int row = first; row <= last; ++row)
+                currentRows.insert(m_entries.at(row).id, row);
         }
 
         if (!(m_entries.at(targetRow) == newEntry)) {
             m_entries[targetRow] = newEntry;
-            emit dataChanged(index(targetRow), index(targetRow));
+            emit dataChanged(index(targetRow), index(targetRow), {
+                NetworkIdRole, SsidRole, StrengthRole, SecurityRole, SecurityNameRole,
+                KnownRole, ConnectedRole, ConnectingRole, AutoconnectRole, HiddenRole,
+                FrequencyRole, BssidRole, DeviceNameRole, ProfileUuidRole, CanForgetRole
+            });
         }
-    }
-
-    while (m_entries.size() > entries.size()) {
-        const int row = m_entries.size() - 1;
-        beginRemoveRows({}, row, row);
-        m_entries.removeAt(row);
-        endRemoveRows();
     }
 
     if (oldCount != m_entries.size())

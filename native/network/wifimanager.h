@@ -1,8 +1,9 @@
 #pragma once
 
+#include "networkmanagerclient.h"
+#include "wifioperationcontroller.h"
 #include "wifinetworkmodel.h"
 
-#include <QElapsedTimer>
 #include <QObject>
 #include <QTimer>
 #include <QVariantList>
@@ -78,8 +79,8 @@ public:
     QVariantList wifiDevices() const { return m_wifiDevices; }
     WifiNetworkModel *networks() { return &m_networks; }
     WifiNetworkModel *savedNetworks() { return &m_savedNetworks; }
-    bool operationBusy() const { return m_operationBusy; }
-    QString currentOperation() const { return m_currentOperation; }
+    bool operationBusy() const { return m_operation.busy(); }
+    QString currentOperation() const { return m_operation.currentOperation(); }
     QString lastError() const { return m_lastError; }
 
     Q_INVOKABLE bool setWifiEnabled(bool enabled);
@@ -125,27 +126,24 @@ signals:
 private:
     struct AsyncContext;
 
-    static void handleClientChanged(GObject *object, GParamSpec *property, gpointer userData);
-    static void handleObjectChanged(GObject *object, gpointer userData);
-    static void handleObjectArgumentChanged(GObject *object, gpointer argument, gpointer userData);
+    static void handleWifiEnabledSet(GObject *source, GAsyncResult *result, gpointer userData);
     static void handleScanFinished(GObject *source, GAsyncResult *result, gpointer userData);
     static void handleConnectivityFinished(GObject *source, GAsyncResult *result, gpointer userData);
     static void handleActivationFinished(GObject *source, GAsyncResult *result, gpointer userData);
     static void handleAddActivationFinished(GObject *source, GAsyncResult *result, gpointer userData);
     static void handleDisconnectFinished(GObject *source, GAsyncResult *result, gpointer userData);
     static void handleDeleteFinished(GObject *source, GAsyncResult *result, gpointer userData);
-    static void handleCommitFinished(GObject *source, GAsyncResult *result, gpointer userData);
+    static void handleUpdateFinished(GObject *source, GAsyncResult *result, gpointer userData);
 
-    void initializeClient();
-    void connectClientSignals();
-    void reconnectObjectSignals(NMDeviceWifi *selectedDevice);
-    void clearObjectSignals();
     void scheduleRefresh();
     void refresh();
     void refreshNetworks(NMDeviceWifi *device);
     void refreshSavedNetworks(NMDeviceWifi *device);
 
+    NMClient *client() const;
     NMDeviceWifi *selectedWifiDevice() const;
+    NMAccessPoint *resolveAccessPoint(const QString &path) const;
+    NMRemoteConnection *resolveConnection(const QString &path) const;
     QList<NMDeviceWifi *> wifiDeviceObjects() const;
     const WifiNetworkEntry *network(const QString &networkId) const;
     Security securityForAccessPoint(NMAccessPoint *accessPoint) const;
@@ -175,17 +173,14 @@ private:
     void updateActivationState(NMDeviceWifi *device);
     void emitConnectedSignals(bool oldWifiConnected, bool oldWiredConnected);
 
-    NMClient *m_client = nullptr;
     GCancellable *m_scanCancellable = nullptr;
-    GCancellable *m_operationCancellable = nullptr;
-    QList<QPair<GObject *, gulong>> m_clientSignalHandlers;
-    QList<QPair<GObject *, gulong>> m_objectSignalHandlers;
 
+    NetworkManagerClient m_backend;
     WifiNetworkModel m_networks;
     WifiNetworkModel m_savedNetworks;
     QTimer m_refreshTimer;
-    QTimer m_activationCheckTimer;
-    QTimer m_operationTimeout;
+    QTimer m_wifiToggleTimer;
+    int m_pendingWifiEnabled = -1;
     bool m_available = false;
     bool m_wifiEnabled = false;
     bool m_wifiHardwareEnabled = false;
@@ -193,18 +188,12 @@ private:
     bool m_wifiConnected = false;
     bool m_wiredConnected = false;
     bool m_canCheckConnectivity = false;
-    bool m_operationBusy = false;
-    bool m_activationAccepted = false;
     int m_connectivity = NM_CONNECTIVITY_UNKNOWN;
     int m_connectedStrength = 0;
     QString m_connectedSsid;
     QString m_selectedDevice;
     QString m_preferredDevice;
     QVariantList m_wifiDevices;
-    QString m_currentOperation;
-    QString m_pendingNetworkId;
-    QString m_pendingSsid;
     QString m_lastError;
-    quint64 m_operationGeneration = 0;
-    QElapsedTimer m_activationElapsed;
+    WifiOperationController m_operation;
 };

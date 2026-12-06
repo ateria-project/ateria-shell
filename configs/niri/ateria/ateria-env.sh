@@ -120,3 +120,14 @@ if [ -z "${__EGL_VENDOR_LIBRARY_FILENAMES:-}" ] \
         export ATERIA_EGL_VENDOR_APPLIED=1
     fi
 fi
+
+# Native QML modules are installed user-locally by tools/ateria-native-modules.
+# Add them explicitly so the login path (`exec qs`) can import Ateria.* without
+# writing into the distribution's Qt QML directory.
+ateria_qml_dir="${XDG_DATA_HOME:-$HOME/.local/share}/ateria/qml"
+if [ -d "$ateria_qml_dir" ]; then
+    case ":${QML_IMPORT_PATH:-}:" in
+        *":$ateria_qml_dir:"*) ;;
+        *) export QML_IMPORT_PATH="$ateria_qml_dir${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}" ;;
+    esac
+fi

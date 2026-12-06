@@ -19,6 +19,10 @@ else
 fi
 
 native_qml_path="$native_build_dir/qml"
+user_qml_path="${XDG_DATA_HOME:-$HOME/.local/share}/ateria/qml"
+if [ -d "$user_qml_path" ]; then
+    native_qml_path="$native_qml_path:$user_qml_path"
+fi
 if [ -n "${QML_IMPORT_PATH:-}" ]; then
     export QML_IMPORT_PATH="$native_qml_path:$QML_IMPORT_PATH"
 else

@@ -1,9 +1,19 @@
 #include "wallpapermanager.h"
+#include "wallpapermanifest.h"
+#include "wallpaperimagecache.h"
+#include "wallpaperpowerpolicy.h"
+#include "wallpaperentry.h"
+#include "wallpapercachecodec.h"
+#include "wallpaperprocesscommands.h"
+#include "wallpapersources.h"
+#include "wallpapermedia.h"
+#include "wallpaperscanplanner.h"
 #include "processscheduler.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
+#include <QDebug>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -35,11 +45,6 @@ namespace {
 
 constexpr int ManifestVersion = 1;
 constexpr int VideoCacheVersion = 1;
-constexpr int ImageCacheVersion = 1;
-constexpr int ThumbnailVersion = 1;
-constexpr int ThumbnailWidth = 640;
-constexpr int ImageCacheLimit = 8;
-constexpr double MaximumFrameRate = 30.0;
 
 QString fileUrl(const QString &path)
 {
@@ -59,11 +64,6 @@ bool replaceFile(const QString &source, const QString &destination)
     return ::rename(encodedSource.constData(), encodedDestination.constData()) == 0;
 }
 
-qint64 jsonInteger(const QJsonObject &object, const QString &key)
-{
-    return object.value(key).toVariant().toLongLong();
-}
-
 qint64 modifiedNanoseconds(const QString &path)
 {
     struct stat metadata {};
@@ -72,229 +72,6 @@ qint64 modifiedNanoseconds(const QString &path)
         return 0;
     return static_cast<qint64>(metadata.st_mtim.tv_sec) * 1'000'000'000
         + static_cast<qint64>(metadata.st_mtim.tv_nsec);
-}
-
-double frameRateValue(const QString &text)
-{
-    const QStringList parts = text.split(u'/');
-    bool numeratorOk = false;
-    bool denominatorOk = true;
-    const double numerator = parts.value(0).toDouble(&numeratorOk);
-    const double denominator = parts.size() > 1 ? parts.value(1).toDouble(&denominatorOk) : 1.0;
-    if (!numeratorOk || !denominatorOk || numerator <= 0.0 || denominator <= 0.0)
-        return 0.0;
-    return numerator / denominator;
-}
-
-QString canonicalFrameRate(const QString &text)
-{
-    const QStringList parts = text.split(u'/');
-    bool numeratorOk = false;
-    bool denominatorOk = true;
-    qint64 numerator = parts.value(0).toLongLong(&numeratorOk);
-    qint64 denominator = parts.size() > 1 ? parts.value(1).toLongLong(&denominatorOk) : 1;
-    if (!numeratorOk || !denominatorOk || numerator <= 0 || denominator <= 0)
-        return {};
-    const qint64 divisor = std::gcd(numerator, denominator);
-    numerator /= divisor;
-    denominator /= divisor;
-    return denominator == 1 ? QString::number(numerator)
-                            : QStringLiteral("%1/%2").arg(numerator).arg(denominator);
-}
-
-QString normalizedFrameRate(const QString &primary, const QString &fallback = {})
-{
-    if (frameRateValue(primary) > 0.0)
-        return canonicalFrameRate(primary);
-    if (frameRateValue(fallback) > 0.0)
-        return canonicalFrameRate(fallback);
-    return {};
-}
-
-QSize targetDimensions(int width, int height, int maximumWidth, int maximumHeight, bool even)
-{
-    if (width < 1 || height < 1)
-        return {};
-
-    const double scale = std::min(1.0,
-                                  std::max(static_cast<double>(maximumWidth) / width,
-                                           static_cast<double>(maximumHeight) / height));
-    if (even) {
-        return {std::max(2, static_cast<int>(width * scale) / 2 * 2),
-                std::max(2, static_cast<int>(height * scale) / 2 * 2)};
-    }
-    return {std::max(1, static_cast<int>(std::ceil(width * scale))),
-            std::max(1, static_cast<int>(std::ceil(height * scale)))};
-}
-
-QString digest(const QStringList &fields)
-{
-    QCryptographicHash hash(QCryptographicHash::Sha256);
-    for (qsizetype index = 0; index < fields.size(); ++index) {
-        if (index > 0)
-            hash.addData(QByteArrayView("\0", 1));
-        hash.addData(fields.at(index).toUtf8());
-    }
-    return QString::fromLatin1(hash.result().toHex());
-}
-
-QString videoIdentity(const QString &path,
-                      qint64 size,
-                      qint64 modified,
-                      int width,
-                      int height,
-                      const QString &frameRate)
-{
-    return digest({path,
-                   QString::number(size),
-                   QString::number(modified),
-                   QString::number(width),
-                   QString::number(height),
-                   frameRate,
-                   QString::number(VideoCacheVersion)});
-}
-
-QString imageIdentity(const QString &path, qint64 size, qint64 modified, int width, int height)
-{
-    return digest({path,
-                   QString::number(size),
-                   QString::number(modified),
-                   QString::number(width),
-                   QString::number(height),
-                   QString::number(ImageCacheVersion)});
-}
-
-QString thumbnailIdentity(const QString &path, qint64 size, qint64 modified)
-{
-    return digest({path,
-                   QString::number(size),
-                   QString::number(modified),
-                   QString::number(ThumbnailWidth),
-                   QString::number(ThumbnailVersion)});
-}
-
-void removeMatchingFiles(const QString &directory, const QStringList &filters)
-{
-    QDir dir(directory);
-    const QFileInfoList files = dir.entryInfoList(filters, QDir::Files | QDir::NoSymLinks);
-    for (const QFileInfo &file : files)
-        QFile::remove(file.absoluteFilePath());
-}
-
-void cleanupImageCache(const QString &cachePath, const QString &retainedPath)
-{
-    QDir dir(cachePath);
-    removeMatchingFiles(cachePath, {QStringLiteral("*.partial.*")});
-    QFileInfoList files = dir.entryInfoList({QStringLiteral("*.png")},
-                                            QDir::Files | QDir::NoSymLinks,
-                                            QDir::Time);
-    if (!retainedPath.isEmpty()) {
-        const auto retained = std::find_if(files.begin(), files.end(), [&](const QFileInfo &file) {
-            return file.absoluteFilePath() == retainedPath;
-        });
-        if (retained != files.end())
-            std::rotate(files.begin(), retained, retained + 1);
-    }
-    for (qsizetype index = ImageCacheLimit; index < files.size(); ++index)
-        QFile::remove(files.at(index).absoluteFilePath());
-}
-
-QVariantMap prepareImageCache(const QString &source,
-                              const QString &cachePath,
-                              int maximumWidth,
-                              int maximumHeight)
-{
-    QVariantMap result;
-    const QFileInfo sourceInfo(source);
-    if (!sourceInfo.isFile()) {
-        result.insert(QStringLiteral("error"),
-                      QCoreApplication::translate("WallpaperManager", "The wallpaper image no longer exists."));
-        return result;
-    }
-
-    QImageReader metadataReader(source);
-    metadataReader.setAutoTransform(true);
-    QSize sourceSize = metadataReader.size();
-    if (!sourceSize.isValid()) {
-        result.insert(QStringLiteral("error"), metadataReader.errorString());
-        return result;
-    }
-
-    const auto transformation = metadataReader.transformation();
-    const bool rotated = transformation == QImageIOHandler::TransformationRotate90
-        || transformation == QImageIOHandler::TransformationRotate270
-        || transformation == QImageIOHandler::TransformationMirrorAndRotate90
-        || transformation == QImageIOHandler::TransformationFlipAndRotate90;
-    if (rotated)
-        sourceSize.transpose();
-
-    const QSize target = targetDimensions(sourceSize.width(),
-                                          sourceSize.height(),
-                                          maximumWidth,
-                                          maximumHeight,
-                                          false);
-    result.insert(QStringLiteral("sourceWidth"), sourceSize.width());
-    result.insert(QStringLiteral("sourceHeight"), sourceSize.height());
-    result.insert(QStringLiteral("targetWidth"), target.width());
-    result.insert(QStringLiteral("targetHeight"), target.height());
-
-    if (target == sourceSize) {
-        cleanupImageCache(cachePath, {});
-        result.insert(QStringLiteral("playbackPath"), source);
-        result.insert(QStringLiteral("generated"), false);
-        return result;
-    }
-
-    QDir().mkpath(cachePath);
-    const QString identity = imageIdentity(source,
-                                           sourceInfo.size(),
-                                           modifiedNanoseconds(source),
-                                           target.width(),
-                                           target.height());
-    const QString targetPath = QDir(cachePath).filePath(identity + QStringLiteral(".png"));
-    if (isNonemptyFile(targetPath)) {
-        QFile cached(targetPath);
-        if (cached.open(QIODevice::ReadOnly)) {
-            cached.setFileTime(QDateTime::currentDateTime(), QFileDevice::FileModificationTime);
-            cached.close();
-        }
-        cleanupImageCache(cachePath, targetPath);
-        result.insert(QStringLiteral("playbackPath"), targetPath);
-        result.insert(QStringLiteral("generated"), true);
-        return result;
-    }
-
-    QImageReader reader(source);
-    reader.setAutoTransform(true);
-    QSize decodeTarget = target;
-    if (rotated)
-        decodeTarget.transpose();
-    reader.setScaledSize(decodeTarget);
-    QImage image = reader.read();
-    if (image.isNull()) {
-        result.insert(QStringLiteral("error"), reader.errorString());
-        return result;
-    }
-    if (image.size() != target)
-        image = image.scaled(target, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-
-    QSaveFile output(targetPath);
-    if (!output.open(QIODevice::WriteOnly)) {
-        result.insert(QStringLiteral("error"), output.errorString());
-        return result;
-    }
-    QImageWriter writer(&output, "png");
-    writer.setCompression(9);
-    if (!writer.write(image) || !output.commit()) {
-        result.insert(QStringLiteral("error"), writer.errorString().isEmpty() ? output.errorString()
-                                                                              : writer.errorString());
-        return result;
-    }
-
-    cleanupImageCache(cachePath, targetPath);
-    result.insert(QStringLiteral("playbackPath"), targetPath);
-    result.insert(QStringLiteral("generated"), true);
-    return result;
 }
 
 QString vaapiDevice()
@@ -319,40 +96,7 @@ QString vaapiDevice()
 class WallpaperManager::Private
 {
 public:
-    struct Entry {
-        QString source;
-        QString localPath;
-        QString status = QStringLiteral("checking");
-        double progress = 0.0;
-        QString playbackPath;
-        QString thumbnailStatus = QStringLiteral("failed");
-        QString thumbnailPath;
-        QString error;
-        qint64 sourceSize = 0;
-        qint64 sourceModified = 0;
-        int sourceWidth = 0;
-        int sourceHeight = 0;
-        double duration = 0.0;
-        QString sourceFrameRate;
-        int targetWidth = 0;
-        int targetHeight = 0;
-        QString targetFrameRate;
-
-        QVariantMap toVariant() const
-        {
-            return {{QStringLiteral("localPath"), localPath},
-                    {QStringLiteral("status"), status},
-                    {QStringLiteral("progress"), progress},
-                    {QStringLiteral("playbackPath"), playbackPath},
-                    {QStringLiteral("playbackSource"), playbackPath.isEmpty() ? QString() : fileUrl(playbackPath)},
-                    {QStringLiteral("thumbnailStatus"), thumbnailStatus},
-                    {QStringLiteral("thumbnailSource"),
-                     thumbnailStatus == QStringLiteral("ready") && !thumbnailPath.isEmpty()
-                         ? fileUrl(thumbnailPath)
-                         : QString()},
-                    {QStringLiteral("error"), error}};
-        }
-    };
+    using Entry = WallpaperEntry;
 
     struct Request {
         QStringList sources;
@@ -385,6 +129,17 @@ public:
         imageTimer.setSingleShot(true);
         imageTimer.setInterval(50);
         jobTimer.setSingleShot(true);
+        jobWatchdog.setSingleShot(true);
+
+        QObject::connect(&jobWatchdog, &QTimer::timeout, q, [this] {
+            if (job == Job::None)
+                return;
+            timedOutJob = job;
+            if (process.state() != QProcess::NotRunning)
+                process.kill();
+            else
+                finishProcess(-1);
+        });
 
         QObject::connect(&reconcileTimer, &QTimer::timeout, q, [this] {
             beginScan();
@@ -419,26 +174,35 @@ public:
 
     ~Private()
     {
+        jobWatchdog.stop();
         QObject::disconnect(&process, nullptr, q, nullptr);
         QObject::disconnect(&imageWatcher, nullptr, q, nullptr);
         if (process.state() != QProcess::NotRunning) {
-            process.kill();
-            process.waitForFinished(1000);
+            // Terminate gracefully, then force only if it does not exit quickly.
+            // Keep both waits bounded so closing the shell cannot hang on a
+            // wedged ffmpeg/ffprobe process.
+            process.terminate();
+            if (!process.waitForFinished(200)) {
+                process.kill();
+                process.waitForFinished(200);
+            }
         }
-        imageWatcher.waitForFinished();
+        if (imageWatcher.isRunning())
+            imageWatcher.cancel();
     }
 
     WallpaperManager *q;
     QTimer reconcileTimer;
     QTimer imageTimer;
     QTimer jobTimer;
+    QTimer jobWatchdog;
     QProcess process;
     QFutureWatcher<QVariantMap> imageWatcher;
 
     QString videoCachePath;
     QString imageCachePath;
-    bool powerSaver = false;
-    bool onBattery = false;
+    WallpaperManifest manifest{ManifestVersion};
+    WallpaperPowerPolicy power;
     bool hardwareAvailable = false;
     bool hardwareChecked = false;
     QString hardwareDevice;
@@ -468,6 +232,7 @@ public:
     bool expedited = false;
 
     Job job = Job::None;
+    Job timedOutJob = Job::None;
     QString activeSource;
     QString activeTemporaryPath;
     bool hardwareAttempt = false;
@@ -483,7 +248,7 @@ public:
 
     bool canTranscode() const
     {
-        return !powerSaver && (hardwareAvailable || !onBattery);
+        return power.canTranscode(hardwareAvailable);
     }
 
     bool busy() const
@@ -516,87 +281,39 @@ public:
         bumpRevision();
     }
 
-    QJsonObject loadManifest() const
+    QJsonObject loadManifest()
     {
-        QFile file(QDir(videoCachePath).filePath(QStringLiteral("manifest.json")));
-        if (!file.open(QIODevice::ReadOnly))
-            return {};
-        const QJsonDocument document = QJsonDocument::fromJson(file.readAll());
-        QJsonObject root = document.object();
-        if (root.value(QStringLiteral("version")).toInt() < 1
-            || !root.value(QStringLiteral("entries")).isObject()) {
+        if (!manifest.load()) {
+            if (!manifest.lastError().isEmpty())
+                qWarning().noquote() << "WallpaperManager:" << manifest.lastError();
             return {};
         }
-        return root;
+        return QJsonObject{{QStringLiteral("version"), ManifestVersion},
+                           {QStringLiteral("entries"), manifest.entries()}};
     }
 
-    void saveManifest(const QJsonObject &manifestEntries) const
+    void saveManifest(const QJsonObject &manifestEntries)
     {
-        QDir().mkpath(videoCachePath);
-        QSaveFile file(QDir(videoCachePath).filePath(QStringLiteral("manifest.json")));
-        if (!file.open(QIODevice::WriteOnly))
-            return;
-        const QJsonObject root{{QStringLiteral("version"), ManifestVersion},
-                               {QStringLiteral("entries"), manifestEntries}};
-        file.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
-        file.write("\n");
-        file.commit();
+        manifest.setEntries(manifestEntries);
+        if (!manifest.save())
+            qWarning().noquote() << "WallpaperManager:" << manifest.lastError();
     }
 
     std::optional<Entry> entryFromManifest(const QString &source,
                                            const QFileInfo &sourceInfo,
                                            const QJsonObject &stored) const
     {
-        if (stored.isEmpty() || jsonInteger(stored, QStringLiteral("sourceSize")) != sourceInfo.size()
-            || jsonInteger(stored, QStringLiteral("sourceMtimeNs"))
-                != modifiedNanoseconds(sourceInfo.absoluteFilePath())) {
-            return std::nullopt;
-        }
-
-        Entry entry;
-        entry.source = source;
-        entry.localPath = WallpaperManager::localPath(source);
-        entry.sourceSize = sourceInfo.size();
-        entry.sourceModified = modifiedNanoseconds(sourceInfo.absoluteFilePath());
-        entry.sourceWidth = stored.value(QStringLiteral("sourceWidth")).toInt();
-        entry.sourceHeight = stored.value(QStringLiteral("sourceHeight")).toInt();
-        entry.duration = stored.value(QStringLiteral("duration")).toDouble();
-        entry.sourceFrameRate = stored.value(QStringLiteral("sourceFrameRate")).toString();
-        if (entry.sourceWidth < 1 || entry.sourceHeight < 1 || entry.duration <= 0.0
-            || frameRateValue(entry.sourceFrameRate) <= 0.0) {
-            return std::nullopt;
-        }
-        return entry;
+        return WallpaperCacheCodec::entryFromManifest(source, sourceInfo, stored);
     }
 
     QJsonObject storedEntry(const Entry &entry) const
     {
-        QFileInfo cacheInfo(entry.playbackPath);
-        const bool generated = entry.status != QStringLiteral("original") && cacheInfo.isFile();
-        return {{QStringLiteral("sourceSize"), QString::number(entry.sourceSize)},
-                {QStringLiteral("sourceMtimeNs"), QString::number(entry.sourceModified)},
-                {QStringLiteral("sourceWidth"), entry.sourceWidth},
-                {QStringLiteral("sourceHeight"), entry.sourceHeight},
-                {QStringLiteral("duration"), entry.duration},
-                {QStringLiteral("sourceFrameRate"), entry.sourceFrameRate},
-                {QStringLiteral("targetWidth"), entry.targetWidth},
-                {QStringLiteral("targetHeight"), entry.targetHeight},
-                {QStringLiteral("targetFrameRate"), entry.targetFrameRate},
-                {QStringLiteral("cachePath"), generated ? entry.playbackPath : QString()},
-                {QStringLiteral("cacheSize"), generated ? QString::number(cacheInfo.size()) : QStringLiteral("0")},
-                {QStringLiteral("cacheMtimeNs"),
-                 generated ? QString::number(modifiedNanoseconds(cacheInfo.absoluteFilePath()))
-                           : QStringLiteral("0")},
-                {QStringLiteral("thumbnailPath"), entry.thumbnailPath}};
+        return WallpaperCacheCodec::storedEntry(entry);
     }
 
     bool storedCacheMatches(const QJsonObject &stored, const QString &path) const
     {
-        const QFileInfo info(path);
-        return stored.value(QStringLiteral("cachePath")).toString() == path && info.isFile()
-            && info.size() > 0 && jsonInteger(stored, QStringLiteral("cacheSize")) == info.size()
-            && jsonInteger(stored, QStringLiteral("cacheMtimeNs"))
-                == modifiedNanoseconds(info.absoluteFilePath());
+        return WallpaperCacheCodec::storedCacheMatches(stored, path);
     }
 
     void startCommand(const QString &program, QStringList arguments, bool lowPriority)
@@ -609,6 +326,10 @@ public:
 
         Ateria::setBackgroundScheduling(process, lowPriority, 19);
         process.start(program, std::move(arguments), QIODevice::ReadOnly);
+        const int timeoutOverride = qEnvironmentVariableIntValue("ATERIA_WALLPAPER_JOB_TIMEOUT_MS");
+        jobWatchdog.start(timeoutOverride > 0
+                              ? timeoutOverride
+                              : (job == Job::Transcode ? 10 * 60 * 1000 : 30 * 1000));
         updateBusy();
     }
 
@@ -652,9 +373,9 @@ public:
         previousManifestEntries = manifest.value(QStringLiteral("entries")).toObject();
 
         if (scanRequest.rebuild) {
-            removeMatchingFiles(videoCachePath,
+            WallpaperImageCache::removeMatchingFiles(videoCachePath,
                                 {QStringLiteral("*.mp4"), QStringLiteral("*.partial.*")});
-            removeMatchingFiles(QDir(videoCachePath).filePath(QStringLiteral("thumbnails")),
+            WallpaperImageCache::removeMatchingFiles(QDir(videoCachePath).filePath(QStringLiteral("thumbnails")),
                                 {QStringLiteral("*.jpg"), QStringLiteral("*.partial.*")});
         }
 
@@ -720,78 +441,25 @@ public:
 
         activeProbeSource = source;
         job = Job::ProbeSource;
-        startCommand(ffprobe,
-                     {QStringLiteral("-v"),
-                      QStringLiteral("error"),
-                      QStringLiteral("-select_streams"),
-                      QStringLiteral("v:0"),
-                      QStringLiteral("-show_entries"),
-                      QStringLiteral("stream=width,height,avg_frame_rate,r_frame_rate:format=duration"),
-                      QStringLiteral("-of"),
-                      QStringLiteral("json"),
-                      path},
-                     true);
+        startCommand(ffprobe, WallpaperProcessCommands::probeArguments(path), true);
     }
 
     void finishScannedSource(Entry entry, const QJsonObject &stored)
     {
-        const QSize target = targetDimensions(entry.sourceWidth,
-                                              entry.sourceHeight,
-                                              scanRequest.width,
-                                              scanRequest.height,
-                                              true);
-        entry.targetWidth = target.width();
-        entry.targetHeight = target.height();
-        const bool requiresTranscode = target.width() != entry.sourceWidth
-            || target.height() != entry.sourceHeight;
-        entry.targetFrameRate = requiresTranscode && frameRateValue(entry.sourceFrameRate) > MaximumFrameRate
-            ? QStringLiteral("30")
-            : entry.sourceFrameRate;
-        entry.thumbnailPath = QDir(videoCachePath)
-                                  .filePath(QStringLiteral("thumbnails/%1.jpg")
-                                                .arg(thumbnailIdentity(entry.localPath,
-                                                                       entry.sourceSize,
-                                                                       entry.sourceModified)));
-        entry.thumbnailStatus = isNonemptyFile(entry.thumbnailPath) ? QStringLiteral("ready")
-                                                                    : QStringLiteral("queued");
-        retainedThumbnails.insert(entry.thumbnailPath);
+        const WallpaperScanPlan plan = WallpaperScanPlanner::plan(entry,
+                                                                  scanRequest.width,
+                                                                  scanRequest.height,
+                                                                  scanRequest.rebuild,
+                                                                  videoCachePath,
+                                                                  stored);
+        Entry planned = plan.entry;
+        if (!plan.retainedVideo.isEmpty())
+            retainedVideos.insert(plan.retainedVideo);
+        if (!plan.retainedThumbnail.isEmpty())
+            retainedThumbnails.insert(plan.retainedThumbnail);
 
-        if (!requiresTranscode) {
-            entry.status = QStringLiteral("original");
-            entry.progress = 1.0;
-            entry.playbackPath = entry.localPath;
-        } else {
-            const QString generatedPath = QDir(videoCachePath)
-                                              .filePath(videoIdentity(entry.localPath,
-                                                                      entry.sourceSize,
-                                                                      entry.sourceModified,
-                                                                      entry.targetWidth,
-                                                                      entry.targetHeight,
-                                                                      entry.targetFrameRate)
-                                                        + QStringLiteral(".mp4"));
-            const bool storedProfileMatches = stored.value(QStringLiteral("targetWidth")).toInt()
-                    == entry.targetWidth
-                && stored.value(QStringLiteral("targetHeight")).toInt() == entry.targetHeight
-                && normalizedFrameRate(stored.value(QStringLiteral("targetFrameRate")).toString())
-                    == normalizedFrameRate(entry.targetFrameRate);
-            const QString storedPath = stored.value(QStringLiteral("cachePath")).toString();
-            const QString reusablePath = storedProfileMatches ? storedPath : QString();
-            if (!scanRequest.rebuild && !reusablePath.isEmpty()
-                && storedCacheMatches(stored, reusablePath)) {
-                entry.status = QStringLiteral("ready");
-                entry.progress = 1.0;
-                entry.playbackPath = reusablePath;
-                retainedVideos.insert(reusablePath);
-            } else {
-                QFile::remove(generatedPath);
-                entry.status = QStringLiteral("queued");
-                entry.progress = 0.0;
-                entry.playbackPath = generatedPath;
-            }
-        }
-
-        newManifestEntries.insert(entry.localPath, storedEntry(entry));
-        scanEntries.insert(entry.source, entry);
+        newManifestEntries.insert(planned.localPath, storedEntry(planned));
+        scanEntries.insert(planned.source, planned);
         ++scanIndex;
         processNextScanSource();
     }
@@ -826,10 +494,10 @@ public:
         }
 
         removeUnretained(videoCachePath, {QStringLiteral("*.mp4")}, retainedVideos);
-        removeMatchingFiles(videoCachePath, {QStringLiteral("*.partial.*")});
+        WallpaperImageCache::removeMatchingFiles(videoCachePath, {QStringLiteral("*.partial.*")});
         const QString thumbnailDirectory = QDir(videoCachePath).filePath(QStringLiteral("thumbnails"));
         removeUnretained(thumbnailDirectory, {QStringLiteral("*.jpg")}, retainedThumbnails);
-        removeMatchingFiles(thumbnailDirectory, {QStringLiteral("*.partial.*")});
+        WallpaperImageCache::removeMatchingFiles(thumbnailDirectory, {QStringLiteral("*.partial.*")});
         saveManifest(newManifestEntries);
 
         entries = scanEntries;
@@ -899,7 +567,7 @@ public:
             return;
 
         const bool transcodeAllowed = canTranscode() && !transcodeQueue.isEmpty()
-            && (!onBattery || transcodeQueue.first() == preferredSource);
+            && power.allowsSource(transcodeQueue.first(), preferredSource);
         const bool preferredTranscode = transcodeAllowed && transcodeQueue.first() == preferredSource;
         const bool preferredThumbnail = !thumbnailQueue.isEmpty()
             && thumbnailQueue.first() == preferredSource;
@@ -948,64 +616,12 @@ public:
             return;
         }
 
-        QStringList arguments{QStringLiteral("-hide_banner"),
-                              QStringLiteral("-loglevel"),
-                              QStringLiteral("error"),
-                              QStringLiteral("-y")};
-        if (hardwareAttempt) {
-            arguments.append({QStringLiteral("-vaapi_device"),
-                              hardwareDevice,
-                              QStringLiteral("-hwaccel"),
-                              QStringLiteral("vaapi"),
-                              QStringLiteral("-hwaccel_device"),
-                              hardwareDevice,
-                              QStringLiteral("-hwaccel_output_format"),
-                              QStringLiteral("vaapi"),
-                              QStringLiteral("-i"),
-                              entry.localPath,
-                              QStringLiteral("-map"),
-                              QStringLiteral("0:v:0"),
-                              QStringLiteral("-an"),
-                              QStringLiteral("-vf"),
-                              QStringLiteral("scale_vaapi=w=%1:h=%2").arg(entry.targetWidth).arg(entry.targetHeight),
-                              QStringLiteral("-c:v"),
-                              QStringLiteral("h264_vaapi"),
-                              QStringLiteral("-rc_mode"),
-                              QStringLiteral("CQP"),
-                              QStringLiteral("-qp"),
-                              QStringLiteral("20"),
-                              QStringLiteral("-profile:v"),
-                              QStringLiteral("high")});
-        } else {
-            arguments.append({QStringLiteral("-i"),
-                              entry.localPath,
-                              QStringLiteral("-map"),
-                              QStringLiteral("0:v:0"),
-                              QStringLiteral("-an"),
-                              QStringLiteral("-vf"),
-                              QStringLiteral("scale=%1:%2").arg(entry.targetWidth).arg(entry.targetHeight),
-                              QStringLiteral("-c:v"),
-                              QStringLiteral("libx264"),
-                              QStringLiteral("-preset"),
-                              QStringLiteral("medium"),
-                              QStringLiteral("-crf"),
-                              QStringLiteral("20"),
-                              QStringLiteral("-threads"),
-                              QStringLiteral("1")});
-        }
-        if (frameRateValue(entry.sourceFrameRate) > MaximumFrameRate)
-            arguments.append({QStringLiteral("-r"), QStringLiteral("30")});
-        if (!hardwareAttempt)
-            arguments.append({QStringLiteral("-pix_fmt"), QStringLiteral("yuv420p")});
-        arguments.append({QStringLiteral("-movflags"),
-                          QStringLiteral("+faststart"),
-                          QStringLiteral("-stats_period"),
-                          QStringLiteral("0.1"),
-                          QStringLiteral("-progress"),
-                          QStringLiteral("pipe:1"),
-                          QStringLiteral("-nostats"),
-                          activeTemporaryPath});
-        startCommand(ffmpeg, arguments, !hardwareAttempt);
+        startCommand(ffmpeg,
+                     WallpaperProcessCommands::transcodeArguments(entry,
+                                                                  hardwareAttempt,
+                                                                  hardwareDevice,
+                                                                  activeTemporaryPath),
+                     !hardwareAttempt);
     }
 
     void startThumbnail()
@@ -1040,24 +656,7 @@ public:
             return;
         }
         startCommand(ffmpeg,
-                     {QStringLiteral("-hide_banner"),
-                      QStringLiteral("-loglevel"),
-                      QStringLiteral("error"),
-                      QStringLiteral("-y"),
-                      QStringLiteral("-threads"),
-                      QStringLiteral("1"),
-                      QStringLiteral("-i"),
-                      input,
-                      QStringLiteral("-map"),
-                      QStringLiteral("0:v:0"),
-                      QStringLiteral("-an"),
-                      QStringLiteral("-frames:v"),
-                      QStringLiteral("1"),
-                      QStringLiteral("-vf"),
-                      QStringLiteral("scale=%1:-2:force_original_aspect_ratio=decrease").arg(ThumbnailWidth),
-                      QStringLiteral("-q:v"),
-                      QStringLiteral("4"),
-                      activeTemporaryPath},
+                     WallpaperProcessCommands::thumbnailArguments(input, activeTemporaryPath),
                      true);
     }
 
@@ -1098,6 +697,7 @@ public:
         if (processFinishHandled)
             return;
         processFinishHandled = true;
+        jobWatchdog.stop();
         const Job completedJob = job;
         if (completedJob != Job::Transcode)
             standardOutput.append(process.readAllStandardOutput());
@@ -1105,6 +705,14 @@ public:
             process.readAllStandardOutput();
         standardError.append(process.readAllStandardError());
         job = Job::None;
+
+        if (timedOutJob != Job::None) {
+            const Job timedOut = timedOutJob;
+            timedOutJob = Job::None;
+            handleTimedOutJob(timedOut);
+            updateBusy();
+            return;
+        }
 
         if (processCancelled) {
             processCancelled = false;
@@ -1146,6 +754,33 @@ public:
         updateBusy();
     }
 
+    void handleTimedOutJob(Job timedOut)
+    {
+        switch (timedOut) {
+        case Job::DetectHardware:
+            hardwareChecked = true;
+            hardwareAvailable = false;
+            emit q->hardwareAvailableChanged();
+            emit q->canTranscodeChanged();
+            continueScanAfterDetection();
+            break;
+        case Job::ProbeSource:
+            failScannedSource(QCoreApplication::translate("WallpaperManager",
+                                                          "Video inspection timed out."));
+            break;
+        case Job::Transcode:
+            QFile::remove(activeTemporaryPath);
+            finishTranscodeFailure(QCoreApplication::translate("WallpaperManager",
+                                                               "Video conversion timed out."));
+            break;
+        case Job::Thumbnail:
+            finishThumbnail(false);
+            break;
+        case Job::None:
+            break;
+        }
+    }
+
     void finishProbe(int exitCode)
     {
         const QJsonObject root = QJsonDocument::fromJson(standardOutput).object();
@@ -1158,7 +793,7 @@ public:
                                     .value(QStringLiteral("duration"))
                                     .toString()
                                     .toDouble();
-        const QString frameRate = normalizedFrameRate(stream.value(QStringLiteral("avg_frame_rate")).toString(),
+        const QString frameRate = WallpaperMedia::normalizedFrameRate(stream.value(QStringLiteral("avg_frame_rate")).toString(),
                                                       stream.value(QStringLiteral("r_frame_rate")).toString());
         if (exitCode != 0 || width < 1 || height < 1 || duration <= 0.0 || frameRate.isEmpty()) {
             failScannedSource(QCoreApplication::translate("WallpaperManager",
@@ -1262,7 +897,7 @@ public:
         const ImageRequest request = *activeImage;
         const QString cache = imageCachePath;
         imageWatcher.setFuture(QtConcurrent::run([request, cache] {
-            return prepareImageCache(request.localPath, cache, request.width, request.height);
+            return WallpaperImageCache::prepare(request.localPath, cache, request.width, request.height);
         }));
         updateBusy();
     }
@@ -1346,6 +981,7 @@ void WallpaperManager::configure(const QString &videoCachePath, const QString &i
         return;
     d->videoCachePath = QDir::cleanPath(video);
     d->imageCachePath = QDir::cleanPath(images);
+    d->manifest.setDirectory(d->videoCachePath);
     QDir().mkpath(d->videoCachePath);
     QDir().mkpath(d->imageCachePath);
 }
@@ -1353,8 +989,7 @@ void WallpaperManager::configure(const QString &videoCachePath, const QString &i
 void WallpaperManager::setPowerState(bool powerSaver, bool onBattery)
 {
     const bool oldCanTranscode = d->canTranscode();
-    d->powerSaver = powerSaver;
-    d->onBattery = onBattery;
+    d->power.setPowerState(powerSaver, onBattery);
     if (oldCanTranscode != d->canTranscode())
         emit canTranscodeChanged();
     if (d->canTranscode())
@@ -1369,15 +1004,7 @@ void WallpaperManager::reconcile(const QVariantList &sources,
 {
     if (d->videoCachePath.isEmpty())
         return;
-    QStringList uniqueSources;
-    QSet<QString> seen;
-    for (const QVariant &value : sources) {
-        const QString source = value.toString();
-        if (!isVideo(source) || seen.contains(source))
-            continue;
-        seen.insert(source);
-        uniqueSources.append(source);
-    }
+    const QStringList uniqueSources = WallpaperSources::uniqueVideoSources(sources);
 
     if (d->knownSources != uniqueSources) {
         d->knownSources = uniqueSources;
@@ -1484,22 +1111,17 @@ QString WallpaperManager::playbackSource(const QString &source) const
 
 QString WallpaperManager::localPath(const QString &source)
 {
-    const QUrl url(source);
-    return url.isLocalFile() ? url.toLocalFile() : source;
+    return WallpaperSources::localPath(source);
 }
 
 bool WallpaperManager::isVideo(const QString &source)
 {
-    const QString suffix = QFileInfo(localPath(source)).suffix().toLower();
-    return suffix == QStringLiteral("mp4") || suffix == QStringLiteral("webm")
-        || suffix == QStringLiteral("mkv") || suffix == QStringLiteral("gif");
+    return WallpaperSources::isVideo(source);
 }
 
 bool WallpaperManager::isImage(const QString &source)
 {
-    const QString suffix = QFileInfo(localPath(source)).suffix().toLower();
-    return suffix == QStringLiteral("png") || suffix == QStringLiteral("jpg")
-        || suffix == QStringLiteral("jpeg") || suffix == QStringLiteral("webp");
+    return WallpaperSources::isImage(source);
 }
 
 bool WallpaperManager::isLocalFile(const QString &source)
