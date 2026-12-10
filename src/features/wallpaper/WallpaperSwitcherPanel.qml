@@ -13,6 +13,7 @@ import qs.src.services.bar
 import qs.src.app
 import "components"
 import "WallpaperNaming.js" as Naming
+import "WallpaperSwitcher.js" as Switcher
 
 // Wallpaper switcher as a fanned card hand. The scroll position is kept in a
 // scalar property and the cards are laid out around the middle from it, so the
@@ -42,6 +43,7 @@ TransientPanelWindow {
     property int focusIndex: 0
     property int targetIndex: 0
     property string focusedFile: ""
+    property int dragStartIndex: -1
 
     // Image decode failures are remembered outside delegates because ListView
     // delegates may be destroyed/reused while scrolling.
@@ -188,14 +190,7 @@ TransientPanelWindow {
     }
 
     function contentXForIndex(index): real {
-        return index * root.cardStride - hand.leftMargin;
-    }
-
-    function indexForContentX(position): int {
-        if (root.wallpaperCount <= 0)
-            return -1;
-        const raw = (Number(position) + hand.leftMargin) / root.cardStride;
-        return Math.max(0, Math.min(root.wallpaperCount - 1, Math.round(raw)));
+        return Switcher.contentXForIndex(index, root.cardStride, hand.leftMargin);
     }
 
     function animateTo(index): void {
@@ -213,8 +208,11 @@ TransientPanelWindow {
         scrollAnimation.stop();
         scrollAnimation.from = hand.contentX;
         scrollAnimation.to = destination;
+        // Decelerate into the landing card. The expressive spring curve used
+        // elsewhere overshoots, which reads as a wobble while the whole fan is
+        // rolling; a plain ease-out keeps the hand tracking one direction.
         scrollAnimation.duration = Motion.reducedMotion
-            ? 1 : Math.max(380, Math.min(560, 360 + distance * 0.4));
+            ? 1 : Math.max(320, Math.min(520, 300 + distance * 0.45));
         scrollAnimation.start();
     }
 
@@ -222,7 +220,10 @@ TransientPanelWindow {
         if (root.wallpaperCount <= 0)
             return;
 
-        const clamped = Math.max(0, Math.min(root.wallpaperCount - 1, index));
+        const clamped = Switcher.clampIndex(index, root.wallpaperCount);
+        if (clamped < 0)
+            return;
+
         root.focusIndex = clamped;
         root.targetIndex = clamped;
 
@@ -249,7 +250,8 @@ TransientPanelWindow {
         if (!hand.moving && !hand.flicking)
             return;
 
-        const index = root.indexForContentX(hand.contentX);
+        const index = Switcher.indexForContentX(hand.contentX, root.cardStride,
+            hand.leftMargin, root.wallpaperCount);
         if (index < 0)
             return;
 
@@ -266,9 +268,13 @@ TransientPanelWindow {
         if (root.wallpaperCount <= 0)
             return;
 
-        const index = root.indexForContentX(hand.contentX);
-        if (index >= 0)
-            root.centerOnIndex(index, true);
+        const start = root.dragStartIndex >= 0
+            ? root.dragStartIndex : root.focusIndex;
+        const target = Switcher.resolveDropIndex(start, hand.contentX,
+            root.cardStride, hand.leftMargin, root.wallpaperCount);
+        root.dragStartIndex = -1;
+        if (target >= 0)
+            root.centerOnIndex(target, true);
     }
 
     function stepFocus(direction): void {
@@ -276,8 +282,8 @@ TransientPanelWindow {
             return;
 
         const base = scrollAnimation.running ? root.targetIndex : root.focusIndex;
-        const next = Math.max(0, Math.min(root.wallpaperCount - 1, base + direction));
-        if (next !== base)
+        const next = Switcher.stepIndex(base, direction, root.wallpaperCount);
+        if (next >= 0 && next !== base)
             root.centerOnIndex(next, true);
     }
 
@@ -324,17 +330,6 @@ TransientPanelWindow {
         root.centerOnIndex(index, true);
     }
 
-    function wallpaperIndexForUrl(url): int {
-        const key = String(url);
-        if (key.length === 0)
-            return -1;
-        for (let index = 0; index < root.wallpaperCount; ++index) {
-            if (String(root.wallpaperModel.get(index, "fileUrl")) === key)
-                return index;
-        }
-        return -1;
-    }
-
     function syncCurrentWallpaper(): void {
         if (!root.open || root.wallpaperCount <= 0)
             return;
@@ -342,11 +337,10 @@ TransientPanelWindow {
         // Keep the card the user is looking at across model reloads (adding a
         // wallpaper, rescanning the folder, etc.). Fall back to the applied
         // wallpaper if the focused file disappeared.
-        let target = root.wallpaperIndexForUrl(root.focusedFile);
-        if (target < 0) {
-            target = root.selectedIndex >= 0
-                ? Math.max(0, Math.min(root.wallpaperCount - 1, root.selectedIndex)) : 0;
-        }
+        const target = Switcher.resolveFocusIndex(root.wallpaperModel,
+            root.focusedFile, root.selectedIndex);
+        if (target < 0)
+            return;
 
         // A reload resets the ListView's scroll origin, which would leave every
         // card outside the visible slots. Reapply the focused position without
@@ -503,12 +497,27 @@ TransientPanelWindow {
                 rightMargin: Math.max(0, Math.round((width - root.cardWidth) / 2))
                 boundsBehavior: Flickable.StopAtBounds
                 clip: true
-                cacheBuffer: root.cardWidth * 2
+                // Keep a little more than the visible fan warm so a fast drag
+                // does not create and destroy delegates at the edge of the
+                // viewport mid-motion.
+                cacheBuffer: root.cardWidth * 3
+                // Let the hand move on subpixel offsets; at rest the offsets are
+                // whole pixels, during a roll they stay smooth rather than
+                // stepping a pixel at a time.
+                pixelAligned: false
                 reuseItems: true
                 interactive: true
                 keyNavigationEnabled: false
                 focus: false
 
+                onMovementStarted: {
+                    // A key press may still be easing the hand; let the pointer
+                    // take over immediately instead of two animations writing
+                    // contentX at the same time.
+                    scrollAnimation.stop();
+                    root.dragStartIndex = Switcher.indexForContentX(hand.contentX,
+                        root.cardStride, hand.leftMargin, root.wallpaperCount);
+                }
                 onMovementEnded: root.settle()
                 onContentXChanged: root.syncFocusFromScroll()
 
@@ -517,8 +526,7 @@ TransientPanelWindow {
 
                     target: hand
                     property: "contentX"
-                    easing.type: Motion.easingExpressiveSpatial
-                    easing.bezierCurve: Motion.expressiveFastSpatialCurve
+                    easing.type: Easing.OutCubic
                 }
 
                 delegate: Item {
@@ -559,27 +567,17 @@ TransientPanelWindow {
                         * (1 - Math.cos(delegateRoot.angle)) * delegateRoot.deal
                     readonly property bool isCurrent: String(WallpaperService.selectedFile)
                         === String(delegateRoot.fileUrl)
-                    readonly property bool isSelected: delegateRoot.index === root.focusIndex
 
-                    property real selectionStrength: delegateRoot.isSelected ? 1 : 0
+                    // Lift and scale follow the card's distance from the middle
+                    // instead of a discrete "selected" flag. The hand-off is then
+                    // a continuous function of the scroll position: no state
+                    // animation to interrupt and no z-order pop at the crossover.
+                    readonly property real selectionStrength: Switcher.selectionStrength(
+                        delegateRoot.distance)
 
-                    Behavior on selectionStrength {
-                        NumberAnimation {
-                            duration: Motion.scaledDuration(260)
-                            easing.type: Motion.easingExpressiveSpatial
-                            easing.bezierCurve: Motion.expressiveFastSpatialCurve
-                        }
-                    }
-
-                    // Stack towards the centre. During a hand-off the incoming
-                    // card only takes the top once it is mostly lifted, while
-                    // the outgoing card keeps a smaller lift until almost flat.
-                    readonly property real handoffBoost: delegateRoot.isSelected
-                        ? (delegateRoot.selectionStrength > 0.7 ? 300 : 0)
-                        : (delegateRoot.selectionStrength > 0.2 ? 150 : 0)
-
-                    z: 1000 - Math.round(delegateRoot.distance * 100)
-                        + delegateRoot.handoffBoost
+                    // Cards closer to the middle always sit above the ones
+                    // further out, by a continuously varying amount.
+                    z: 1000 - delegateRoot.distance * 100
 
                     Item {
                         id: cardHolder
@@ -594,6 +592,7 @@ TransientPanelWindow {
                         scale: (0.96 + delegateRoot.deal * 0.04)
                             * (0.95 + delegateRoot.clampedSelection * 0.14)
                         opacity: delegateRoot.edgeFade * delegateRoot.deal
+                        visible: delegateRoot.edgeFade > 0
                         transformOrigin: Item.Bottom
 
                         WallpaperCard {

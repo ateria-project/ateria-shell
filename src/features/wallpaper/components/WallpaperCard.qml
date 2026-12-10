@@ -8,6 +8,7 @@ import qs.src.design
 import qs.src.design.components
 import qs.src.services.wallpaper
 import "../WallpaperNaming.js" as Naming
+import "../WallpaperSwitcher.js" as Switcher
 
 // One card in the wallpaper hand: a Material 3 tonal surface with the
 // wallpaper set into it like framed art, a rank and a caption. The surface
@@ -322,11 +323,9 @@ Item {
         onTapped: eventPoint => {
             // A swipe that scrolled the hand must not also apply the card it
             // started on. Only a tap that stayed put activates.
-            const dx = eventPoint.position.x - eventPoint.pressPosition.x;
-            const dy = eventPoint.position.y - eventPoint.pressPosition.y;
-            if (dx * dx + dy * dy > 64)
-                return;
-            root.activated();
+            if (Switcher.isTap(eventPoint.pressPosition.x, eventPoint.pressPosition.y,
+                    eventPoint.position.x, eventPoint.position.y, 8))
+                root.activated();
         }
     }
 
