@@ -14,9 +14,10 @@ import qs.src.app
 import "components"
 import "WallpaperNaming.js" as Naming
 
-// Wallpaper switcher as a fanned card hand. The selected card sits under the
-// centre, the rest follow an arc and stack toward it. Arrow keys, the wheel
-// and clicks move the hand; Enter applies the centred card.
+// Wallpaper switcher as a fanned card hand. The scroll position is kept in a
+// scalar property and the cards are laid out around the middle from it, so the
+// fan stays centred when the model reloads, the window resizes or a wallpaper
+// is added. The scroll position is anchored to the focused file, not its rank.
 TransientPanelWindow {
     id: root
 
@@ -40,6 +41,7 @@ TransientPanelWindow {
 
     property int focusIndex: 0
     property int targetIndex: 0
+    property string focusedFile: ""
 
     // Image decode failures are remembered outside delegates because ListView
     // delegates may be destroyed/reused while scrolling.
@@ -103,154 +105,12 @@ TransientPanelWindow {
             fanAnimation.easing.type = Motion.easingExpressiveSpatial;
             fanAnimation.easing.bezierCurve = Motion.expressiveDefaultSpatialCurve;
         } else {
-            // A little faster than the open, but with a gentle in-out so the
-            // fan visibly collapses instead of flashing away.
+            // Slightly faster than the open, with a gentle in-out so the fan
+            // visibly collapses instead of flashing away.
             fanAnimation.duration = Math.max(1, Math.round(380 * remaining));
             fanAnimation.easing.type = Easing.InOutCubic;
         }
         fanAnimation.start();
-    }
-
-    function contentXForIndex(index): real {
-        return index * root.cardStride - hand.leftMargin;
-    }
-
-    function indexForContentX(position): int {
-        if (root.wallpaperCount <= 0)
-            return -1;
-        const raw = (Number(position) + hand.leftMargin) / root.cardStride;
-        return Math.max(0, Math.min(root.wallpaperCount - 1, Math.round(raw)));
-    }
-
-    function animateTo(index): void {
-        if (index < 0)
-            return;
-
-        const destination = root.contentXForIndex(index);
-        if (Math.abs(destination - hand.contentX) < 0.5) {
-            scrollAnimation.stop();
-            hand.contentX = destination;
-            return;
-        }
-
-        const distance = Math.abs(destination - hand.contentX);
-        scrollAnimation.stop();
-        scrollAnimation.from = hand.contentX;
-        scrollAnimation.to = destination;
-        scrollAnimation.duration = Motion.reducedMotion
-            ? 1 : Math.max(380, Math.min(560, 360 + distance * 0.4));
-        scrollAnimation.start();
-    }
-
-    function centerOnIndex(index, animated): void {
-        if (root.wallpaperCount <= 0)
-            return;
-
-        const clamped = Math.max(0, Math.min(root.wallpaperCount - 1, index));
-        root.focusIndex = clamped;
-        root.targetIndex = clamped;
-
-        if (animated) {
-            root.animateTo(clamped);
-            return;
-        }
-
-        scrollAnimation.stop();
-        hand.contentX = root.contentXForIndex(clamped);
-    }
-
-    function centerOnSelected(animated): void {
-        const selected = root.selectedIndex;
-        root.centerOnIndex(selected >= 0 ? selected : 0, animated);
-    }
-
-    function syncFocusFromScroll(): void {
-        if (root.wallpaperCount <= 0 || hand.width <= 0 || scrollAnimation.running)
-            return;
-
-        const index = root.indexForContentX(hand.contentX);
-        if (index < 0)
-            return;
-
-        if (index !== root.focusIndex)
-            root.focusIndex = index;
-
-        if (!hand.moving && !hand.flicking)
-            root.targetIndex = index;
-    }
-
-    function settle(): void {
-        if (root.wallpaperCount <= 0)
-            return;
-
-        const index = root.indexForContentX(hand.contentX);
-        if (index < 0)
-            return;
-
-        root.focusIndex = index;
-        root.targetIndex = index;
-        root.animateTo(index);
-    }
-
-    function stepFocus(direction): void {
-        if (root.wallpaperCount <= 0)
-            return;
-
-        const base = scrollAnimation.running ? root.targetIndex : root.focusIndex;
-        const next = Math.max(0, Math.min(root.wallpaperCount - 1, base + direction));
-        if (next === base)
-            return;
-
-        root.focusIndex = next;
-        root.targetIndex = next;
-        root.animateTo(next);
-    }
-
-    function jumpTo(index): void {
-        if (root.wallpaperCount <= 0)
-            return;
-
-        const next = Math.max(0, Math.min(root.wallpaperCount - 1, index));
-        root.focusIndex = next;
-        root.targetIndex = next;
-        root.animateTo(next);
-    }
-
-    function activateIndex(index): void {
-        const count = root.wallpaperCount;
-        if (index < 0 || index >= count)
-            return;
-
-        const url = String(root.wallpaperModel.get(index, "fileUrl"));
-        if (url.length === 0 || root.isWallpaperFailed(url)
-                || !WallpaperService.isSelectable(url))
-            return;
-
-        root.selectWallpaper(url, WallpaperService.isVideoSource(url));
-    }
-
-    function activateFocused(): void {
-        root.activateIndex(scrollAnimation.running ? root.targetIndex : root.focusIndex);
-    }
-
-    function handleCardActivated(index): void {
-        if (!root.open || index < 0 || index >= root.wallpaperCount)
-            return;
-
-        // Clicking a card that is not already under the centre first rolls it
-        // into place. Only a centred card is applied, so browsing never closes
-        // the panel by accident.
-        const centered = !scrollAnimation.running
-            && !hand.moving
-            && !hand.flicking
-            && Math.abs(hand.contentX - root.contentXForIndex(index)) < 1;
-        if (centered) {
-            root.activateIndex(index);
-            return;
-        }
-
-        root.targetIndex = index;
-        root.centerOnIndex(index, true);
     }
 
     function closeSwitcher(): void {
@@ -327,6 +187,173 @@ TransientPanelWindow {
         }
     }
 
+    function contentXForIndex(index): real {
+        return index * root.cardStride - hand.leftMargin;
+    }
+
+    function indexForContentX(position): int {
+        if (root.wallpaperCount <= 0)
+            return -1;
+        const raw = (Number(position) + hand.leftMargin) / root.cardStride;
+        return Math.max(0, Math.min(root.wallpaperCount - 1, Math.round(raw)));
+    }
+
+    function animateTo(index): void {
+        if (index < 0)
+            return;
+
+        const destination = root.contentXForIndex(index);
+        if (Math.abs(destination - hand.contentX) < 0.5) {
+            scrollAnimation.stop();
+            hand.contentX = destination;
+            return;
+        }
+
+        const distance = Math.abs(destination - hand.contentX);
+        scrollAnimation.stop();
+        scrollAnimation.from = hand.contentX;
+        scrollAnimation.to = destination;
+        scrollAnimation.duration = Motion.reducedMotion
+            ? 1 : Math.max(380, Math.min(560, 360 + distance * 0.4));
+        scrollAnimation.start();
+    }
+
+    function centerOnIndex(index, animated): void {
+        if (root.wallpaperCount <= 0)
+            return;
+
+        const clamped = Math.max(0, Math.min(root.wallpaperCount - 1, index));
+        root.focusIndex = clamped;
+        root.targetIndex = clamped;
+
+        const url = String(root.wallpaperModel.get(clamped, "fileUrl"));
+        if (url.length > 0)
+            root.focusedFile = url;
+
+        if (animated) {
+            root.animateTo(clamped);
+            return;
+        }
+
+        scrollAnimation.stop();
+        hand.contentX = root.contentXForIndex(clamped);
+    }
+
+    function syncFocusFromScroll(): void {
+        if (root.wallpaperCount <= 0 || hand.width <= 0 || scrollAnimation.running)
+            return;
+
+        // Only follow the scroll while the user is actually dragging or
+        // flicking the hand. Programmatic recentring also moves contentX and
+        // must not be mistaken for navigation.
+        if (!hand.moving && !hand.flicking)
+            return;
+
+        const index = root.indexForContentX(hand.contentX);
+        if (index < 0)
+            return;
+
+        if (index !== root.focusIndex) {
+            root.focusIndex = index;
+            root.targetIndex = index;
+            const url = String(root.wallpaperModel.get(index, "fileUrl"));
+            if (url.length > 0)
+                root.focusedFile = url;
+        }
+    }
+
+    function settle(): void {
+        if (root.wallpaperCount <= 0)
+            return;
+
+        const index = root.indexForContentX(hand.contentX);
+        if (index >= 0)
+            root.centerOnIndex(index, true);
+    }
+
+    function stepFocus(direction): void {
+        if (root.wallpaperCount <= 0)
+            return;
+
+        const base = scrollAnimation.running ? root.targetIndex : root.focusIndex;
+        const next = Math.max(0, Math.min(root.wallpaperCount - 1, base + direction));
+        if (next !== base)
+            root.centerOnIndex(next, true);
+    }
+
+    function jumpTo(index): void {
+        if (root.wallpaperCount <= 0)
+            return;
+
+        root.centerOnIndex(index, true);
+    }
+
+    function applyIndex(index): void {
+        const count = root.wallpaperCount;
+        if (index < 0 || index >= count)
+            return;
+
+        const url = String(root.wallpaperModel.get(index, "fileUrl"));
+        if (url.length === 0 || root.isWallpaperFailed(url)
+                || !WallpaperService.isSelectable(url))
+            return;
+
+        root.selectWallpaper(url, WallpaperService.isVideoSource(url));
+    }
+
+    function activateFocused(): void {
+        root.applyIndex(scrollAnimation.running ? root.targetIndex : root.focusIndex);
+    }
+
+    function handleCardActivated(index): void {
+        if (!root.open || index < 0 || index >= root.wallpaperCount)
+            return;
+
+        // Clicking a card that is not already under the centre first rolls it
+        // into place. Only a centred card is applied, so browsing never closes
+        // the panel by accident.
+        const centered = !scrollAnimation.running
+            && !hand.moving
+            && !hand.flicking
+            && Math.abs(hand.contentX - root.contentXForIndex(index)) < 1;
+        if (centered) {
+            root.applyIndex(index);
+            return;
+        }
+
+        root.centerOnIndex(index, true);
+    }
+
+    function wallpaperIndexForUrl(url): int {
+        const key = String(url);
+        if (key.length === 0)
+            return -1;
+        for (let index = 0; index < root.wallpaperCount; ++index) {
+            if (String(root.wallpaperModel.get(index, "fileUrl")) === key)
+                return index;
+        }
+        return -1;
+    }
+
+    function syncCurrentWallpaper(): void {
+        if (!root.open || root.wallpaperCount <= 0)
+            return;
+
+        // Keep the card the user is looking at across model reloads (adding a
+        // wallpaper, rescanning the folder, etc.). Fall back to the applied
+        // wallpaper if the focused file disappeared.
+        let target = root.wallpaperIndexForUrl(root.focusedFile);
+        if (target < 0) {
+            target = root.selectedIndex >= 0
+                ? Math.max(0, Math.min(root.wallpaperCount - 1, root.selectedIndex)) : 0;
+        }
+
+        // A reload resets the ListView's scroll origin, which would leave every
+        // card outside the visible slots. Reapply the focused position without
+        // animating so the hand stays exactly where the user left it.
+        root.centerOnIndex(target, false);
+    }
+
     onOpenChanged: {
         if (!root.open)
             return;
@@ -337,8 +364,12 @@ TransientPanelWindow {
         WallpaperService.expeditePendingWork();
 
         root.pendingVideoSelection = "";
-        root.focusIndex = root.selectedIndex >= 0 ? root.selectedIndex : 0;
-        root.targetIndex = root.focusIndex;
+        const selected = root.selectedIndex >= 0
+            ? Math.max(0, Math.min(root.wallpaperCount - 1, root.selectedIndex)) : 0;
+        root.focusIndex = selected;
+        root.targetIndex = selected;
+        root.focusedFile = root.wallpaperCount > 0
+            ? String(root.wallpaperModel.get(selected, "fileUrl")) : "";
 
         Qt.callLater(() => {
             switcher.forceActiveFocus(Qt.PopupFocusReason);
@@ -351,23 +382,23 @@ TransientPanelWindow {
             Qt.callLater(() => root.centerOnIndex(root.focusIndex, false));
     }
 
+    onWallpaperCountChanged: {
+        if (root.open)
+            Qt.callLater(() => root.syncCurrentWallpaper());
+    }
+
     Connections {
         target: root.wallpaperModel
 
         function onFolderChanged(): void {
             root.failedWallpapers = ({});
             if (root.open)
-                Qt.callLater(() => root.centerOnSelected(false));
+                Qt.callLater(() => root.syncCurrentWallpaper());
         }
 
         function onStatusChanged(): void {
             if (root.wallpaperModel.status === FolderListModel.Ready && root.open)
-                Qt.callLater(() => root.centerOnSelected(false));
-        }
-
-        function onCountChanged(): void {
-            if (root.open && !hand.moving && !hand.flicking && !scrollAnimation.running)
-                Qt.callLater(() => root.centerOnSelected(false));
+                Qt.callLater(() => root.syncCurrentWallpaper());
         }
     }
 
@@ -467,10 +498,9 @@ TransientPanelWindow {
 
                 orientation: ListView.Horizontal
                 model: root.wallpaperModel
-                spacing: 0
+                spacing: root.cardStride - root.cardWidth
                 leftMargin: Math.max(0, Math.round((width - root.cardWidth) / 2))
                 rightMargin: Math.max(0, Math.round((width - root.cardWidth) / 2))
-                    + Math.max(0, root.cardWidth - root.cardStride)
                 boundsBehavior: Flickable.StopAtBounds
                 clip: true
                 cacheBuffer: root.cardWidth * 2
@@ -481,14 +511,6 @@ TransientPanelWindow {
 
                 onMovementEnded: root.settle()
                 onContentXChanged: root.syncFocusFromScroll()
-                onContentWidthChanged: {
-                    if (root.open && !hand.moving && !hand.flicking && !scrollAnimation.running)
-                        Qt.callLater(() => root.centerOnIndex(root.focusIndex, false));
-                }
-                onWidthChanged: {
-                    if (root.open)
-                        Qt.callLater(() => root.centerOnIndex(root.focusIndex, false));
-                }
 
                 NumberAnimation {
                     id: scrollAnimation
@@ -506,7 +528,7 @@ TransientPanelWindow {
                     required property url fileUrl
                     required property string fileName
 
-                    width: root.cardStride
+                    width: root.cardWidth
                     height: hand.height
 
                     // Slot offset from the middle of the fan. It is fractional
@@ -517,8 +539,6 @@ TransientPanelWindow {
                     readonly property real distance: Math.abs(delegateRoot.slots)
                     readonly property real angle: delegateRoot.slots * root.fanStep
                         * Math.PI / 180
-                    // Cards are dealt from the middle outwards: the centre card
-                    // starts first, then each neighbour fans out a moment later.
                     readonly property real entranceDelay: Math.min(0.55,
                         delegateRoot.distance * 0.14)
                     readonly property real deal: Math.max(0, Math.min(1,
@@ -551,11 +571,9 @@ TransientPanelWindow {
                         }
                     }
 
-                    // Stack towards the centre: on either side the card closer
-                    // to the middle sits above the outer ones. During a
-                    // hand-off the incoming card only takes the top once it is
-                    // mostly lifted, while the outgoing card keeps a smaller
-                    // lift until it is almost flat.
+                    // Stack towards the centre. During a hand-off the incoming
+                    // card only takes the top once it is mostly lifted, while
+                    // the outgoing card keeps a smaller lift until almost flat.
                     readonly property real handoffBoost: delegateRoot.isSelected
                         ? (delegateRoot.selectionStrength > 0.7 ? 300 : 0)
                         : (delegateRoot.selectionStrength > 0.2 ? 150 : 0)

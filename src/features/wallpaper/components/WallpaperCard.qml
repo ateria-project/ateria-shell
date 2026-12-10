@@ -318,7 +318,16 @@ Item {
 
     TapHandler {
         enabled: root.selectable
-        onTapped: root.activated()
+        gesturePolicy: TapHandler.DragThreshold
+        onTapped: eventPoint => {
+            // A swipe that scrolled the hand must not also apply the card it
+            // started on. Only a tap that stayed put activates.
+            const dx = eventPoint.position.x - eventPoint.pressPosition.x;
+            const dy = eventPoint.position.y - eventPoint.pressPosition.y;
+            if (dx * dx + dy * dy > 64)
+                return;
+            root.activated();
+        }
     }
 
     M3ToolTip {
