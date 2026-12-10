@@ -481,6 +481,10 @@ TransientPanelWindow {
 
                 onMovementEnded: root.settle()
                 onContentXChanged: root.syncFocusFromScroll()
+                onContentWidthChanged: {
+                    if (root.open && !hand.moving && !hand.flicking && !scrollAnimation.running)
+                        Qt.callLater(() => root.centerOnIndex(root.focusIndex, false));
+                }
                 onWidthChanged: {
                     if (root.open)
                         Qt.callLater(() => root.centerOnIndex(root.focusIndex, false));
