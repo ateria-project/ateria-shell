@@ -15,7 +15,7 @@ A Material 3 desktop shell for [Niri](https://github.com/YaLTeR/niri), built wit
 
 <table width="100%">
   <tr>
-    <td width="50%"><a href="docs/showcase/calendar.webp"><img src="docs/showcase/calendar.webp" width="100%" alt="Calendar panel with events" /></a></td>
+    <td width="50%"><a href="docs/showcase/wallpaper-switcher.webp"><img src="docs/showcase/wallpaper-switcher.webp" width="100%" alt="Wallpaper switcher with fanned wallpaper cards" /></a></td>
     <td width="50%"><a href="docs/showcase/launcher.webp"><img src="docs/showcase/launcher.webp" width="100%" alt="Application launcher" /></a></td>
   </tr>
   <tr>
