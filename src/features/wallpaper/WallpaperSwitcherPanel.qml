@@ -1,40 +1,70 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Templates as T
 import QtQuick.Layouts
-import QtQuick.Window
 import Qt.labs.folderlistmodel
-import Quickshell
 import Quickshell.Wayland
-import Quickshell.Widgets
 import qs.src.features.shared
+import qs.src.design
 import qs.src.design.components
 import qs.src.services.wallpaper
 import qs.src.services.workspace
+import qs.src.services.bar
 import qs.src.app
-import qs.src.design
-import qs.src.features.wallpaper
+import "components"
+import "WallpaperNaming.js" as Naming
 
+// Wallpaper switcher as a fanned card hand. The selected card sits under the
+// centre, the rest follow an arc and stack toward it. Arrow keys, the wheel
+// and clicks move the hand; Enter applies the centred card.
 TransientPanelWindow {
     id: root
 
-    readonly property real panelWidth: 560
-    readonly property real screenRatio: Screen.width > 0 && Screen.height > 0 ? Screen.width / Screen.height : 16 / 9
+    // Card and fan geometry.
+    readonly property int cardWidth: Math.max(190,
+        Math.min(232, Math.round(root.surfaceWidth * 0.115)))
+    readonly property int cardHeight: Math.round(root.cardWidth * 1.5)
+    readonly property int cardStride: Math.max(128, Math.round(root.cardWidth * 0.74))
+    readonly property real fanStep: 9
+    readonly property real fanRadius: root.cardStride
+        / Math.sin(root.fanStep * Math.PI / 180)
+    readonly property real visibleSlots: 5.2
+    readonly property real fadeStart: 4.6
+    readonly property int focusLift: 44
+    readonly property int cardAreaHeight: root.cardHeight + root.cardBottomMargin
+        + root.focusLift + 40
+    readonly property int headerHeight: 96
+    readonly property int railHeight: root.cardAreaHeight + root.headerHeight
+    readonly property int cardBottomMargin: BarSettings.barAtBottom
+        ? BarSettings.height + 10 : 20
+
+    property int focusIndex: 0
+    property int targetIndex: 0
 
     // Image decode failures are remembered outside delegates because ListView
     // delegates may be destroyed/reused while scrolling.
     property var failedWallpapers: ({})
     property bool lastCycleForward: true
     property string pendingVideoSelection: ""
-    readonly property var wallpaperModel: WallpaperService.wallpapers
 
+    // 0 = hand hidden below the screen, 1 = fully fanned. Driven by the surface
+    // transition rather than the generic slide helpers.
+    property real fanProgress: 0
+    property int transitionGeneration: -1
+
+    readonly property var wallpaperModel: WallpaperService.wallpapers
+    readonly property int wallpaperCount: root.wallpaperModel.count
     readonly property int selectedIndex: {
         const selected = String(WallpaperService.selectedFile);
         return selected.length > 0 ? root.wallpaperModel.indexOf(selected) : -1;
     }
-    readonly property real panelX: SurfaceController.anchoredX(
-        SurfaceController.anchorXFor("wallpaper"), root.panelWidth, root.surfaceWidth, 6, 6)
+    readonly property string focusedName: {
+        if (root.wallpaperCount <= 0)
+            return qsTr("WALLPAPER");
+        const index = Math.max(0, Math.min(root.wallpaperCount - 1, root.focusIndex));
+        const name = Naming.displayName(String(root.wallpaperModel.get(index, "fileName")));
+        return name.length > 0 ? name.toUpperCase() : qsTr("WALLPAPER");
+    }
 
     open: SurfaceController.wallpaperOpen
     targetScreen: SurfaceController.wallpaperScreen
@@ -46,7 +76,7 @@ TransientPanelWindow {
     WlrLayershell.keyboardFocus: root.interactive ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
     WlrLayershell.namespace: "ateria-shell-wallpaperswitcher"
 
-    onTransitionRequested: (entering, generation) => panelTransition.transition(entering, generation)
+    onTransitionRequested: (entering, generation) => root.runTransition(entering, generation)
 
     anchors {
         top: true
@@ -55,12 +85,176 @@ TransientPanelWindow {
         left: true
     }
 
-    function closeSwitcher(): void {
-        SurfaceController.close("wallpaper");
+    function runTransition(entering, generation): void {
+        root.transitionGeneration = generation;
+        fanAnimation.stop();
+        fanAnimation.from = root.fanProgress;
+        fanAnimation.to = entering ? 1 : 0;
+
+        if (Motion.reducedMotion) {
+            root.fanProgress = fanAnimation.to;
+            root.completeTransition(generation);
+            return;
+        }
+
+        const remaining = Math.abs(fanAnimation.to - root.fanProgress);
+        if (entering) {
+            fanAnimation.duration = Math.max(1, Math.round(400 * remaining));
+            fanAnimation.easing.type = Motion.easingExpressiveSpatial;
+            fanAnimation.easing.bezierCurve = Motion.expressiveDefaultSpatialCurve;
+        } else {
+            // A little faster than the open, but with a gentle in-out so the
+            // fan visibly collapses instead of flashing away.
+            fanAnimation.duration = Math.max(1, Math.round(380 * remaining));
+            fanAnimation.easing.type = Easing.InOutCubic;
+        }
+        fanAnimation.start();
     }
 
-    function positionListAtTop(): void {
-        wallpaperList.positionViewAtBeginning();
+    function contentXForIndex(index): real {
+        return index * root.cardStride - hand.leftMargin;
+    }
+
+    function indexForContentX(position): int {
+        if (root.wallpaperCount <= 0)
+            return -1;
+        const raw = (Number(position) + hand.leftMargin) / root.cardStride;
+        return Math.max(0, Math.min(root.wallpaperCount - 1, Math.round(raw)));
+    }
+
+    function animateTo(index): void {
+        if (index < 0)
+            return;
+
+        const destination = root.contentXForIndex(index);
+        if (Math.abs(destination - hand.contentX) < 0.5) {
+            scrollAnimation.stop();
+            hand.contentX = destination;
+            return;
+        }
+
+        const distance = Math.abs(destination - hand.contentX);
+        scrollAnimation.stop();
+        scrollAnimation.from = hand.contentX;
+        scrollAnimation.to = destination;
+        scrollAnimation.duration = Motion.reducedMotion
+            ? 1 : Math.max(380, Math.min(560, 360 + distance * 0.4));
+        scrollAnimation.start();
+    }
+
+    function centerOnIndex(index, animated): void {
+        if (root.wallpaperCount <= 0)
+            return;
+
+        const clamped = Math.max(0, Math.min(root.wallpaperCount - 1, index));
+        root.focusIndex = clamped;
+        root.targetIndex = clamped;
+
+        if (animated) {
+            root.animateTo(clamped);
+            return;
+        }
+
+        scrollAnimation.stop();
+        hand.contentX = root.contentXForIndex(clamped);
+    }
+
+    function centerOnSelected(animated): void {
+        const selected = root.selectedIndex;
+        root.centerOnIndex(selected >= 0 ? selected : 0, animated);
+    }
+
+    function syncFocusFromScroll(): void {
+        if (root.wallpaperCount <= 0 || hand.width <= 0 || scrollAnimation.running)
+            return;
+
+        const index = root.indexForContentX(hand.contentX);
+        if (index < 0)
+            return;
+
+        if (index !== root.focusIndex)
+            root.focusIndex = index;
+
+        if (!hand.moving && !hand.flicking)
+            root.targetIndex = index;
+    }
+
+    function settle(): void {
+        if (root.wallpaperCount <= 0)
+            return;
+
+        const index = root.indexForContentX(hand.contentX);
+        if (index < 0)
+            return;
+
+        root.focusIndex = index;
+        root.targetIndex = index;
+        root.animateTo(index);
+    }
+
+    function stepFocus(direction): void {
+        if (root.wallpaperCount <= 0)
+            return;
+
+        const base = scrollAnimation.running ? root.targetIndex : root.focusIndex;
+        const next = Math.max(0, Math.min(root.wallpaperCount - 1, base + direction));
+        if (next === base)
+            return;
+
+        root.focusIndex = next;
+        root.targetIndex = next;
+        root.animateTo(next);
+    }
+
+    function jumpTo(index): void {
+        if (root.wallpaperCount <= 0)
+            return;
+
+        const next = Math.max(0, Math.min(root.wallpaperCount - 1, index));
+        root.focusIndex = next;
+        root.targetIndex = next;
+        root.animateTo(next);
+    }
+
+    function activateIndex(index): void {
+        const count = root.wallpaperCount;
+        if (index < 0 || index >= count)
+            return;
+
+        const url = String(root.wallpaperModel.get(index, "fileUrl"));
+        if (url.length === 0 || root.isWallpaperFailed(url)
+                || !WallpaperService.isSelectable(url))
+            return;
+
+        root.selectWallpaper(url, WallpaperService.isVideoSource(url));
+    }
+
+    function activateFocused(): void {
+        root.activateIndex(scrollAnimation.running ? root.targetIndex : root.focusIndex);
+    }
+
+    function handleCardActivated(index): void {
+        if (!root.open || index < 0 || index >= root.wallpaperCount)
+            return;
+
+        // Clicking a card that is not already under the centre first rolls it
+        // into place. Only a centred card is applied, so browsing never closes
+        // the panel by accident.
+        const centered = !scrollAnimation.running
+            && !hand.moving
+            && !hand.flicking
+            && Math.abs(hand.contentX - root.contentXForIndex(index)) < 1;
+        if (centered) {
+            root.activateIndex(index);
+            return;
+        }
+
+        root.targetIndex = index;
+        root.centerOnIndex(index, true);
+    }
+
+    function closeSwitcher(): void {
+        SurfaceController.close("wallpaper");
     }
 
     function selectWallpaper(url, isVideo): void {
@@ -111,7 +305,7 @@ TransientPanelWindow {
     }
 
     function cycleWallpaper(forward): void {
-        const count = root.wallpaperModel.count;
+        const count = root.wallpaperCount;
         if (count <= 0)
             return;
 
@@ -133,12 +327,6 @@ TransientPanelWindow {
         }
     }
 
-    DismissibleOverlay {
-        excludedItem: panelSurface.presentationItem
-        enabled: root.interactive
-        onDismissed: root.closeSwitcher()
-    }
-
     onOpenChanged: {
         if (!root.open)
             return;
@@ -148,153 +336,163 @@ TransientPanelWindow {
         WallpaperService.scheduleVideoReconcile();
         WallpaperService.expeditePendingWork();
 
-        // Reopening during an interrupted exit cancels its deferred selection.
         root.pendingVideoSelection = "";
-        panelSurface.forceActiveFocus(Qt.PopupFocusReason);
+        root.focusIndex = root.selectedIndex >= 0 ? root.selectedIndex : 0;
+        root.targetIndex = root.focusIndex;
 
-        // Always present the collection from the beginning when reopened.
-        Qt.callLater(root.positionListAtTop);
+        Qt.callLater(() => {
+            switcher.forceActiveFocus(Qt.PopupFocusReason);
+            root.centerOnIndex(root.focusIndex, false);
+        });
     }
 
-    M3Surface {
-        id: panelSurface
+    onWidthChanged: {
+        if (root.open)
+            Qt.callLater(() => root.centerOnIndex(root.focusIndex, false));
+    }
 
-        focus: root.open
-        width: root.panelWidth
-        radius: 16
+    Connections {
+        target: root.wallpaperModel
 
-        x: root.panelX
-        anchors {
-            top: parent.top
-            bottom: parent.bottom
-            topMargin: 6
-            bottomMargin: 6
+        function onFolderChanged(): void {
+            root.failedWallpapers = ({});
+            if (root.open)
+                Qt.callLater(() => root.centerOnSelected(false));
         }
+
+        function onStatusChanged(): void {
+            if (root.wallpaperModel.status === FolderListModel.Ready && root.open)
+                Qt.callLater(() => root.centerOnSelected(false));
+        }
+
+        function onCountChanged(): void {
+            if (root.open && !hand.moving && !hand.flicking && !scrollAnimation.running)
+                Qt.callLater(() => root.centerOnSelected(false));
+        }
+    }
+
+    NumberAnimation {
+        id: fanAnimation
+
+        target: root
+        property: "fanProgress"
+        onFinished: root.completeTransition(root.transitionGeneration)
+    }
+
+    FocusScope {
+        id: switcher
+
+        anchors.fill: parent
+        focus: root.open
 
         Keys.onPressed: event => {
-            if (event.key === Qt.Key_Tab || event.key === Qt.Key_Down || event.key === Qt.Key_Right) {
-                const forward = !(event.key === Qt.Key_Tab && (event.modifiers & Qt.ShiftModifier));
-                root.cycleWallpaper(forward);
+            switch (event.key) {
+            case Qt.Key_Left:
+            case Qt.Key_Up:
+            case Qt.Key_Backtab:
+                root.stepFocus(-1);
                 event.accepted = true;
-            } else if (event.key === Qt.Key_Up || event.key === Qt.Key_Left) {
-                root.cycleWallpaper(false);
+                break;
+            case Qt.Key_Right:
+            case Qt.Key_Down:
+            case Qt.Key_Tab:
+                root.stepFocus(1);
                 event.accepted = true;
-            } else if (event.key === Qt.Key_Escape) {
+                break;
+            case Qt.Key_Return:
+            case Qt.Key_Enter:
+            case Qt.Key_Space:
+                root.activateFocused();
+                event.accepted = true;
+                break;
+            case Qt.Key_Home:
+                root.jumpTo(0);
+                event.accepted = true;
+                break;
+            case Qt.Key_End:
+                root.jumpTo(root.wallpaperCount - 1);
+                event.accepted = true;
+                break;
+            case Qt.Key_Escape:
                 root.closeSwitcher();
                 event.accepted = true;
+                break;
             }
         }
 
-        ColumnLayout {
+        // Dim the desktop and deepen the shade near the hand so the cards and
+        // type stay readable over any wallpaper.
+        Rectangle {
             anchors.fill: parent
-            anchors.margins: Metrics.spacingLg
-            spacing: Metrics.spacingMd
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.38) }
+                GradientStop { position: 0.35; color: Qt.rgba(0, 0, 0, 0.16) }
+                GradientStop { position: 0.65; color: Qt.rgba(0, 0, 0, 0.42) }
+                GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.84) }
+            }
+            opacity: Math.min(1, root.fanProgress * 1.4)
+        }
 
-            RowLayout {
-                Layout.fillWidth: true
+        DismissibleOverlay {
+            excludedItem: rail
+            enabled: root.interactive
+            onDismissed: root.closeSwitcher()
+        }
 
-                M3Text {
-                    text: qsTr("Wallpapers")
-                    color: Theme.scheme.onSurface
-                    font.pixelSize: 20
-                    font.weight: Font.Bold
-                    Layout.fillWidth: true
-                }
+        Item {
+            id: rail
 
-                M3Button {
-                    style: M3Button.Text
-                    iconName: "refresh"
-                    iconSize: 20
-                    enabled: !WallpaperService.busy && WallpaperService.knownSources.length > 0
-                    Accessible.name: qsTr("Rebuild video cache")
-                    onClicked: WallpaperService.rebuildCache()
+            anchors {
+                left: parent.left
+                right: parent.right
+                bottom: parent.bottom
+            }
+            height: root.railHeight
+            scale: 0.97 + root.fanProgress * 0.03
+            transformOrigin: Item.Bottom
 
-                    M3ToolTip {
-                        visible: parent.hovered
-                        delay: 350
-                        text: qsTr("Delete cached videos and transcode them again")
-                    }
-                }
+            transform: Translate {
+                y: (1 - root.fanProgress) * (root.railHeight + 40)
             }
 
-            Connections {
-                target: root.wallpaperModel
+            ListView {
+                id: hand
 
-                function onFolderChanged(): void {
-                    root.failedWallpapers = ({});
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    bottom: parent.bottom
                 }
+                height: root.cardAreaHeight
 
-                function onStatusChanged(): void {
-                    if (root.wallpaperModel.status === FolderListModel.Ready && root.open)
-                        Qt.callLater(root.positionListAtTop);
-                }
-            }
-
-            M3GridView {
-                id: wallpaperList
-
-                readonly property int columnCount: 2
-
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-
+                orientation: ListView.Horizontal
                 model: root.wallpaperModel
-                currentIndex: root.selectedIndex
-                cellWidth: Math.max(1, Math.floor(width / wallpaperList.columnCount))
-                cellHeight: Math.max(1, Math.round(wallpaperList.cellWidth / root.screenRatio))
-                clip: true
+                spacing: 0
+                leftMargin: Math.max(0, Math.round((width - root.cardWidth) / 2))
+                rightMargin: Math.max(0, Math.round((width - root.cardWidth) / 2))
+                    + Math.max(0, root.cardWidth - root.cardStride)
                 boundsBehavior: Flickable.StopAtBounds
-
-                // Load only the visible neighborhood instead of every wallpaper.
-                cacheBuffer: Math.max(0, Math.round(height * 0.25))
+                clip: true
+                cacheBuffer: root.cardWidth * 2
                 reuseItems: true
+                interactive: true
+                keyNavigationEnabled: false
+                focus: false
 
-                // Keeping the current item visible is now the view's job rather than
-                // manually mutating contentY.
-                highlightFollowsCurrentItem: true
-                highlightMoveDuration: 0
+                onMovementEnded: root.settle()
+                onContentXChanged: root.syncFocusFromScroll()
+                onWidthChanged: {
+                    if (root.open)
+                        Qt.callLater(() => root.centerOnIndex(root.focusIndex, false));
+                }
 
-                highlight: Component {
-                    Rectangle {
-                        z: 10
-                        radius: 12
-                        color: "transparent"
-                        border.color: Theme.scheme.primary
-                        border.width: 2
-                        opacity: height > 0 ? 1.0 : 0.0
+                NumberAnimation {
+                    id: scrollAnimation
 
-                        Behavior on x {
-                            NumberAnimation {
-                                duration: Motion.durationMedium
-                                easing.type: Motion.easingEmphasizedDecelerate
-                                easing.bezierCurve: Motion.emphasizedDecelerateCurve
-                            }
-                        }
-                        Behavior on y {
-                            NumberAnimation {
-                                duration: Motion.durationMedium
-                                easing.type: Motion.easingEmphasizedDecelerate
-                                easing.bezierCurve: Motion.emphasizedDecelerateCurve
-                            }
-                        }
-                        Behavior on width {
-                            NumberAnimation {
-                                duration: Motion.durationMedium
-                                easing.type: Motion.easingEmphasized
-                                easing.bezierCurve: Motion.emphasizedCurve
-                            }
-                        }
-                        Behavior on height {
-                            NumberAnimation {
-                                duration: Motion.durationMedium
-                                easing.type: Motion.easingEmphasized
-                                easing.bezierCurve: Motion.emphasizedCurve
-                            }
-                        }
-                        Behavior on opacity {
-                            NumberAnimation { duration: Motion.scaledDuration(150) }
-                        }
-                    }
+                    target: hand
+                    property: "contentX"
+                    easing.type: Motion.easingExpressiveSpatial
+                    easing.bezierCurve: Motion.expressiveFastSpatialCurve
                 }
 
                 delegate: Item {
@@ -302,166 +500,171 @@ TransientPanelWindow {
 
                     required property int index
                     required property url fileUrl
+                    required property string fileName
 
-                    readonly property bool isVideo: WallpaperService.isVideoSource(fileUrl)
-                    readonly property var wallpaperVideoEntry: isVideo ? WallpaperService.entryFor(fileUrl) : null
-                    readonly property string cacheStatus: String(wallpaperVideoEntry?.status ?? "checking")
-                    readonly property string thumbPath: isVideo
-                        ? (wallpaperVideoEntry?.thumbnailStatus === "ready"
-                            ? String(wallpaperVideoEntry.thumbnailSource ?? "") : "")
-                        : String(fileUrl)
-                    readonly property bool selectable: !isVideo || cacheStatus === "ready" || cacheStatus === "original"
-                    readonly property bool preparing: isVideo && (cacheStatus === "checking" || cacheStatus === "queued" || cacheStatus === "converting")
-                    readonly property bool conversionFailed: isVideo && (cacheStatus === "invalid" || cacheStatus === "failed")
-                    readonly property real conversionProgress: Math.max(0, Math.min(1, Number(wallpaperVideoEntry?.progress ?? 0)))
-                    readonly property bool conversionDeterminate: cacheStatus === "converting" && conversionProgress > 0
-                    readonly property string preparationStatus: {
-                        switch (cacheStatus) {
-                        case "queued":
-                            return qsTr("Queued");
-                        case "converting":
-                            return conversionDeterminate
-                                ? qsTr("Converting %1%").arg(Math.round(conversionProgress * 100))
-                                : qsTr("Converting");
-                        default:
-                            return qsTr("Checking");
+                    width: root.cardStride
+                    height: hand.height
+
+                    // Slot offset from the middle of the fan. It is fractional
+                    // while the hand rolls, which lets every card transform be a
+                    // pure function of the scroll position.
+                    readonly property real slots: delegateRoot.index
+                        - (hand.contentX + hand.leftMargin) / root.cardStride
+                    readonly property real distance: Math.abs(delegateRoot.slots)
+                    readonly property real angle: delegateRoot.slots * root.fanStep
+                        * Math.PI / 180
+                    // Cards are dealt from the middle outwards: the centre card
+                    // starts first, then each neighbour fans out a moment later.
+                    readonly property real entranceDelay: Math.min(0.55,
+                        delegateRoot.distance * 0.14)
+                    readonly property real deal: Math.max(0, Math.min(1,
+                        (root.fanProgress - delegateRoot.entranceDelay)
+                            / Math.max(0.001, 1 - delegateRoot.entranceDelay)))
+                    readonly property real edgeFade: delegateRoot.distance <= root.fadeStart
+                        ? 1 : Math.max(0, (root.visibleSlots - delegateRoot.distance)
+                            / Math.max(0.001, root.visibleSlots - root.fadeStart))
+                    readonly property real clampedSelection: Math.max(0,
+                        Math.min(1.1, delegateRoot.selectionStrength))
+                    readonly property real focusStrength: delegateRoot.clampedSelection
+                        * delegateRoot.deal
+                    readonly property real focusLift: root.focusLift
+                        * Math.pow(delegateRoot.clampedSelection, 1.3) * delegateRoot.deal
+                    readonly property real fanOffset: root.fanRadius
+                        * Math.sin(delegateRoot.angle) * delegateRoot.deal
+                    readonly property real fanDrop: root.fanRadius
+                        * (1 - Math.cos(delegateRoot.angle)) * delegateRoot.deal
+                    readonly property bool isCurrent: String(WallpaperService.selectedFile)
+                        === String(delegateRoot.fileUrl)
+                    readonly property bool isSelected: delegateRoot.index === root.focusIndex
+
+                    property real selectionStrength: delegateRoot.isSelected ? 1 : 0
+
+                    Behavior on selectionStrength {
+                        NumberAnimation {
+                            duration: Motion.scaledDuration(260)
+                            easing.type: Motion.easingExpressiveSpatial
+                            easing.bezierCurve: Motion.expressiveFastSpatialCurve
                         }
                     }
 
-                    width: wallpaperList.cellWidth
-                    height: thumbImg.status === Image.Error && !isVideo ? 0 : wallpaperList.cellHeight
-                    visible: height > 0
+                    // Stack towards the centre: on either side the card closer
+                    // to the middle sits above the outer ones. During a
+                    // hand-off the incoming card only takes the top once it is
+                    // mostly lifted, while the outgoing card keeps a smaller
+                    // lift until it is almost flat.
+                    readonly property real handoffBoost: delegateRoot.isSelected
+                        ? (delegateRoot.selectionStrength > 0.7 ? 300 : 0)
+                        : (delegateRoot.selectionStrength > 0.2 ? 150 : 0)
 
-                    Rectangle {
-                        anchors.fill: parent
-                        anchors.margins: Metrics.spacingXs
-                        radius: 12
-                        color: Theme.scheme.surfaceContainerHighest
+                    z: 1000 - Math.round(delegateRoot.distance * 100)
+                        + delegateRoot.handoffBoost
 
-                        ClippingRectangle {
+                    Item {
+                        id: cardHolder
+
+                        width: root.cardWidth
+                        height: root.cardHeight
+                        x: delegateRoot.fanOffset - delegateRoot.slots * root.cardStride
+                        y: delegateRoot.height - height - root.cardBottomMargin
+                            + delegateRoot.fanDrop - delegateRoot.focusLift
+                            + (1 - delegateRoot.deal) * 18
+                        rotation: delegateRoot.slots * root.fanStep * delegateRoot.deal
+                        scale: (0.96 + delegateRoot.deal * 0.04)
+                            * (0.95 + delegateRoot.clampedSelection * 0.14)
+                        opacity: delegateRoot.edgeFade * delegateRoot.deal
+                        transformOrigin: Item.Bottom
+
+                        WallpaperCard {
+                            id: card
+
                             anchors.fill: parent
-                            anchors.margins: 4
-                            radius: 8
-                            color: "transparent"
-                            contentUnderBorder: false
+                            fileUrl: delegateRoot.fileUrl
+                            fileName: delegateRoot.fileName
+                            position: delegateRoot.index
+                            focusStrength: delegateRoot.focusStrength
+                            current: delegateRoot.isCurrent
+                            failed: root.isWallpaperFailed(delegateRoot.fileUrl)
 
-                            Image {
-                                id: thumbImg
-
-                                anchors.fill: parent
-                                source: delegateRoot.thumbPath
-                                sourceSize: Qt.size(400, Math.max(1, Math.round(400 / root.screenRatio)))
-                                fillMode: Image.PreserveAspectCrop
-                                asynchronous: true
-                                cache: false
-                                opacity: delegateRoot.selectable ? 1 : 0.55
-
-                                onStatusChanged: {
-                                    if (status === Image.Error && !delegateRoot.isVideo)
-                                        root.markWallpaperFailed(delegateRoot.fileUrl);
-                                }
-                            }
-
-                            M3Icon {
-                                anchors.centerIn: parent
-                                name: "movie"
-                                size: 36
-                                color: Theme.scheme.onSurface
-                                visible: delegateRoot.isVideo && delegateRoot.selectable
-                                filled: true
-                            }
-
-                            Rectangle {
-                                anchors.fill: parent
-                                color: Theme.scheme.scrim
-                                opacity: 0.32
-                                visible: !delegateRoot.selectable
-                            }
-
-                            Loader {
-                                id: progressLoader
-
-                                anchors.centerIn: parent
-                                width: Math.min(208, parent.width - Metrics.spacingLg * 2)
-                                height: 52
-                                active: delegateRoot.preparing
-                                asynchronous: false
-
-                                sourceComponent: Rectangle {
-                                    radius: Metrics.radiusMd
-                                    color: Theme.scheme.surfaceContainerHigh
-
-                                    Column {
-                                        width: parent.width - Metrics.spacingMd * 2
-                                        anchors.centerIn: parent
-                                        spacing: Metrics.spacingSm
-
-                                        M3Text {
-                                            width: parent.width
-                                            text: delegateRoot.preparationStatus
-                                            color: Theme.scheme.onSurface
-                                            font.pixelSize: 12
-                                            font.weight: Font.Medium
-                                            horizontalAlignment: Text.AlignHCenter
-                                            elide: Text.ElideRight
-                                        }
-
-                                        M3ProgressBar {
-                                            width: parent.width
-                                            progress: delegateRoot.conversionProgress
-                                            indeterminate: !delegateRoot.conversionDeterminate
-                                            phaseOffset: (delegateRoot.index * 0.173) % 1
-                                            accessibleName: delegateRoot.preparationStatus
-                                        }
-                                    }
-                                }
-                            }
-
-                            M3Icon {
-                                anchors.centerIn: parent
-                                name: "error"
-                                size: 34
-                                color: Theme.scheme.error
-                                visible: delegateRoot.conversionFailed
-                                filled: true
-                            }
-
-                        }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: delegateRoot.selectable ? Qt.PointingHandCursor : Qt.ForbiddenCursor
-                            onClicked: {
-                                if (delegateRoot.selectable)
-                                    root.selectWallpaper(delegateRoot.fileUrl, delegateRoot.isVideo);
-                            }
-
-                            M3ToolTip {
-                                visible: parent.containsMouse && !delegateRoot.selectable
-                                delay: 350
-                                text: WallpaperService.statusText(delegateRoot.fileUrl)
-                            }
-
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: 12
-                                color: Theme.scheme.onSurface
-                                opacity: parent.containsMouse && delegateRoot.selectable ? 0.1 : 0.0
-                            }
+                            onActivated: root.handleCardActivated(delegateRoot.index)
+                            onImageFailed: root.markWallpaperFailed(delegateRoot.fileUrl)
+                            onScrollStep: direction => root.stepFocus(direction)
                         }
                     }
                 }
             }
+
+            Column {
+                id: header
+
+                anchors {
+                    horizontalCenter: parent.horizontalCenter
+                    bottom: hand.top
+                    bottomMargin: 2
+                }
+                spacing: 2
+
+                RowLayout {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    spacing: 8
+
+                    M3Text {
+                        text: qsTr("WALLPAPERS")
+                        color: Theme.scheme.primary
+                        font.pixelSize: 11
+                        font.weight: Font.Bold
+                        font.letterSpacing: 2.2
+                    }
+
+                    Rectangle {
+                        width: 3
+                        height: 3
+                        radius: 1.5
+                        color: Theme.scheme.primary
+                        opacity: 0.6
+                    }
+
+                    M3Text {
+                        text: root.wallpaperCount
+                        color: Theme.scheme.primary
+                        font.pixelSize: 11
+                        font.weight: Font.Bold
+                        font.letterSpacing: 1.1
+                        opacity: 0.8
+                    }
+
+                    M3IconButton {
+                        buttonSize: 24
+                        iconSize: 14
+                        iconName: "refresh"
+                        accessibleLabel: qsTr("Rebuild video cache")
+                        focusPolicy: Qt.NoFocus
+                        enabled: !WallpaperService.busy
+                            && WallpaperService.knownSources.length > 0
+                        onClicked: WallpaperService.rebuildCache()
+                    }
+                }
+
+                M3Text {
+                    width: Math.min(root.surfaceWidth - 280, 760)
+                    text: root.focusedName
+                    color: Theme.scheme.onSurface
+                    font.family: Typography.displayFamily
+                    font.pixelSize: 26
+                    font.weight: Font.Medium
+                    font.letterSpacing: 0.3
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
+                }
+
+                M3Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: qsTr("← →  browse     ·     Enter  apply     ·     Esc  close")
+                    color: Theme.scheme.onSurface
+                    opacity: 0.68
+                    font.pixelSize: 12
+                    font.letterSpacing: 0.15
+                }
+            }
         }
-    }
-
-    SlideTransition {
-        id: panelTransition
-
-        target: panelSurface.presentationItem
-        hiddenOffsetX: -(panelSurface.width + panelSurface.anchors.margins + 5)
-        hiddenOffsetY: 0
-        onTransitionFinished: generation => root.completeTransition(generation)
     }
 }
