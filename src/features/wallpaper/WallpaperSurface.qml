@@ -69,47 +69,48 @@ PanelWindow {
     }
     readonly property bool videoPlaybackSuppressed: PowerService.powerSaver || root.hasCoveringWindows || SessionService.locked || SessionService.suspending
     // Shader progress stays linear because each effect already shapes its own
-    // motion. Longer transformations get more time to cross the display.
+    // motion. Longer transformations get more time to cross the display, but
+    // the whole set is kept brisk so picking a wallpaper feels immediate.
     readonly property var transitionGroups: [
         {
             "shader": "shaders/circle_reveal_center.frag.qsb",
             // The circle's radius already creates increasing visual motion as
             // its area grows. Keep the radius itself linear so the emphasized
             // curve does not rush through the first visible frames.
-            "minDuration": 950,
-            "maxDuration": 1100,
+            "minDuration": 570,
+            "maxDuration": 660,
             "easingType": Easing.Linear,
             "easingCurve": [],
             "variants": [0, 1, 2, 3, 4, 5, 6, 7]
         },
         {
             "shader": "shaders/star.frag.qsb",
-            "minDuration": 1250,
-            "maxDuration": 1450,
+            "minDuration": 750,
+            "maxDuration": 870,
             "easingType": Easing.Linear,
             "easingCurve": [],
             "variants": [0, 1, 2, 3, 4, 5]
         },
         {
             "shader": "shaders/wave.frag.qsb",
-            "minDuration": 850,
-            "maxDuration": 1000,
+            "minDuration": 510,
+            "maxDuration": 600,
             "easingType": Easing.Linear,
             "easingCurve": [],
             "variants": [0, 1, 2, 3]
         },
         {
             "shader": "shaders/ripple_reveal.frag.qsb",
-            "minDuration": 1000,
-            "maxDuration": 1150,
+            "minDuration": 600,
+            "maxDuration": 690,
             "easingType": Easing.Linear,
             "easingCurve": [],
             "variants": [0, 1, 2, 3, 4, 5]
         },
         {
             "shader": "shaders/tv_on.frag.qsb",
-            "minDuration": 900,
-            "maxDuration": 1050,
+            "minDuration": 540,
+            "maxDuration": 630,
             "easingType": Easing.Linear,
             "easingCurve": [],
             "variants": [0, 1, 2, 3, 4]
