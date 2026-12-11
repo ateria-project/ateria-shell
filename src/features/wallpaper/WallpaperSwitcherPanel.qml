@@ -52,9 +52,45 @@ TransientPanelWindow {
     property string pendingVideoSelection: ""
 
     // 0 = hand hidden below the screen, 1 = fully fanned. Driven by the surface
-    // transition rather than the generic slide helpers.
+    // transition rather than the generic slide helpers. `fanProgress` moves the
+    // rail into place; `cardProgress` runs the per-card entrance/exit wave.
     property real fanProgress: 0
+    property real cardProgress: 0
     property int transitionGeneration: -1
+
+    // Per-card stagger. Each slot away from the middle waits a little longer,
+    // but the wait grows with the square root of the distance, so the first
+    // neighbour arrives with a beat and the rest of the hand accelerates after
+    // it. The same curve runs backwards on exit, so the cards retract down the
+    // exact path they came up on: the last cards to arrive leave first and the
+    // centred card leaves last. Cards travel a full card-area height so they
+    // start and finish completely below the visible edge.
+    readonly property real cardStaggerStep: 0.12
+    readonly property real cardStaggerMaxDelay: 0.28
+    readonly property real cardStaggerWindow: 0.62
+    readonly property real cardTravelDistance: root.cardAreaHeight
+
+    // The dim is independent of the rail so it can ease in and out on its own
+    // gentle curve instead of snapping with the cards. On exit it lingers a
+    // little after the hand has gone, which keeps the change from drawing
+    // attention. `backdropStrength` lightens the peak shade slightly.
+    property real backdropOpacity: 0
+    readonly property real backdropStrength: 0.9
+
+    // Wheel and touchpad scrolling is target based, like a browser: every
+    // event pushes a target position ahead of the hand and the hand chases it
+    // on a short exponential ease. A light push moves a little; a hard spin
+    // leaves a long gap and moves fast. When input stops, the hand settles on
+    // the nearest card so the fan always comes to rest well composed.
+    property real scrollTarget: 0
+    property bool wheelScrolling: false
+    readonly property real wheelAnglePerNotch: 120
+    readonly property real wheelNotchDistance: root.cardStride
+    readonly property real wheelPixelGain: 1.15
+    readonly property real wheelResponseTime: 0.07
+    readonly property real wheelSnapTime: 0.11
+    readonly property int wheelIdleDelay: 110
+    readonly property real wheelSettleEpsilon: 0.35
 
     readonly property var wallpaperModel: WallpaperService.wallpapers
     readonly property int wallpaperCount: root.wallpaperModel.count
@@ -92,30 +128,69 @@ TransientPanelWindow {
     function runTransition(entering, generation): void {
         root.transitionGeneration = generation;
         fanAnimation.stop();
+        cardAnimation.stop();
+        backdropAnimation.stop();
         fanAnimation.from = root.fanProgress;
         fanAnimation.to = entering ? 1 : 0;
+        cardAnimation.from = root.cardProgress;
+        cardAnimation.to = fanAnimation.to;
+        backdropAnimation.from = root.backdropOpacity;
+        backdropAnimation.to = entering ? 1 : 0;
 
         if (Motion.reducedMotion) {
             root.fanProgress = fanAnimation.to;
+            root.cardProgress = cardAnimation.to;
+            root.backdropOpacity = backdropAnimation.to;
             root.completeTransition(generation);
             return;
         }
 
-        const remaining = Math.abs(fanAnimation.to - root.fanProgress);
+        const fanRemaining = Math.abs(fanAnimation.to - root.fanProgress);
+        const cardRemaining = Math.abs(cardAnimation.to - root.cardProgress);
+        const backdropRemaining = Math.abs(backdropAnimation.to
+            - root.backdropOpacity);
         if (entering) {
-            fanAnimation.duration = Math.max(1, Math.round(400 * remaining));
+            fanAnimation.duration = Math.max(1, Math.round(330 * fanRemaining));
             fanAnimation.easing.type = Motion.easingExpressiveSpatial;
             fanAnimation.easing.bezierCurve = Motion.expressiveDefaultSpatialCurve;
+            // The card wave outlasts the rail a little so the cards keep
+            // arriving after the stage is in place. Linear here lets the
+            // per-card curve own the motion.
+            cardAnimation.duration = Math.max(1, Math.round(350 * cardRemaining));
+            // A slow, symmetrical fade keeps the dim from arriving as a flash
+            // behind the cards.
+            backdropAnimation.duration = Math.max(1,
+                Math.round(420 * backdropRemaining));
         } else {
-            // Slightly faster than the open, with a gentle in-out so the fan
-            // visibly collapses instead of flashing away.
-            fanAnimation.duration = Math.max(1, Math.round(380 * remaining));
-            fanAnimation.easing.type = Easing.InOutCubic;
+            // The card wave is the entrance run backwards, a little quicker:
+            // the same path, stagger and curve, so the hand retracts down the
+            // way it came up but with less lingering. The rail clears faster
+            // underneath it.
+            fanAnimation.duration = Math.max(1, Math.round(200 * fanRemaining));
+            fanAnimation.easing.type = Easing.InCubic;
+            cardAnimation.duration = Math.max(1, Math.round(220 * cardRemaining));
+            // Fade out slower than the cards so the backdrop is the last thing
+            // to go, softly, rather than blinking away with the hand.
+            backdropAnimation.duration = Math.max(1,
+                Math.round(360 * backdropRemaining));
         }
+        backdropAnimation.easing.type = Easing.InOutCubic;
         fanAnimation.start();
+        cardAnimation.start();
+        backdropAnimation.start();
+    }
+
+    function noteTransitionAnimationFinished(): void {
+        // Keep the surface mounted until the rail, the card wave and the soft
+        // backdrop fade have all finished; otherwise the dim would be cut off.
+        if (fanAnimation.running || cardAnimation.running
+                || backdropAnimation.running)
+            return;
+        root.completeTransition(root.transitionGeneration);
     }
 
     function closeSwitcher(): void {
+        root.stopWheelScroll();
         SurfaceController.close("wallpaper");
     }
 
@@ -193,6 +268,104 @@ TransientPanelWindow {
         return Switcher.contentXForIndex(index, root.cardStride, hand.leftMargin);
     }
 
+    // Stop any wheel glide immediately, usually because a drag, a key press or
+    // another transition is taking over the hand.
+    function stopWheelScroll(): void {
+        root.wheelScrolling = false;
+        if (wheelPhysics)
+            wheelPhysics.running = false;
+        if (wheelIdle)
+            wheelIdle.stop();
+    }
+
+    // Push the hand toward a new place. The first event of a gesture starts
+    // from wherever the hand currently is, so a key animation or a drag is
+    // picked up cleanly instead of fought over.
+    function pushWheel(delta): void {
+        const push = Number(delta);
+        if (root.wallpaperCount <= 0 || !Number.isFinite(push) || push === 0)
+            return;
+
+        scrollAnimation.stop();
+        if (!root.wheelScrolling)
+            root.scrollTarget = hand.contentX;
+
+        const minX = root.contentXForIndex(0);
+        const maxX = root.contentXForIndex(root.wallpaperCount - 1);
+        root.scrollTarget = Switcher.pushScrollTarget(root.scrollTarget,
+            push, minX, maxX);
+        root.wheelScrolling = true;
+
+        if (Motion.reducedMotion)
+            hand.contentX = root.scrollTarget;
+        else
+            wheelPhysics.running = true;
+        wheelIdle.restart();
+    }
+
+    // One frame of the follow. The response is brisk while the wheel is still
+    // being fed and a touch softer during the final card snap.
+    function advanceWheel(dt): void {
+        if (!root.wheelScrolling || root.wallpaperCount <= 0)
+            return;
+
+        const step = Math.min(0.05, Math.max(0.001, Number(dt) || 0));
+        const response = wheelIdle.running
+            ? root.wheelResponseTime : root.wheelSnapTime;
+        const next = Switcher.approachScroll(hand.contentX, root.scrollTarget,
+            step, response);
+        hand.contentX = next;
+
+        if (Math.abs(root.scrollTarget - next) >= root.wheelSettleEpsilon)
+            return;
+
+        // The hand has caught its target. While the wheel is still being
+        // turned the next event restarts the loop; otherwise this is the final
+        // landing and the frame loop can go back to sleep.
+        hand.contentX = root.scrollTarget;
+        if (wheelIdle.running)
+            wheelPhysics.running = false;
+        else
+            root.stopWheelScroll();
+    }
+
+    // Input stopped: commit to the card the hand is closest to. Snapping the
+    // *target* (not the hand) keeps every notch the user turned, even when the
+    // hand is still gliding behind a fast spin.
+    function finishWheel(): void {
+        if (!root.wheelScrolling)
+            return;
+
+        const nearest = root.wallpaperCount > 0
+            ? Switcher.indexForContentX(root.scrollTarget, root.cardStride,
+                hand.leftMargin, root.wallpaperCount) : -1;
+        if (nearest < 0) {
+            root.stopWheelScroll();
+            return;
+        }
+
+        root.focusWallpaper(nearest);
+        root.scrollTarget = root.contentXForIndex(nearest);
+        if (Motion.reducedMotion) {
+            hand.contentX = root.scrollTarget;
+            root.stopWheelScroll();
+            return;
+        }
+
+        wheelPhysics.running = true;
+    }
+
+    // Point the panel at one wallpaper: the focused card, the pending target
+    // and the file the header describes all move together.
+    function focusWallpaper(index): void {
+        root.focusIndex = index;
+        root.targetIndex = index;
+
+        const url = root.wallpaperModel.get(index, "fileUrl");
+        if (url)
+            root.focusedFile = String(url);
+    }
+
     function animateTo(index): void {
         if (index < 0)
             return;
@@ -224,12 +397,8 @@ TransientPanelWindow {
         if (clamped < 0)
             return;
 
-        root.focusIndex = clamped;
-        root.targetIndex = clamped;
-
-        const url = String(root.wallpaperModel.get(clamped, "fileUrl"));
-        if (url.length > 0)
-            root.focusedFile = url;
+        root.stopWheelScroll();
+        root.focusWallpaper(clamped);
 
         if (animated) {
             root.animateTo(clamped);
@@ -244,10 +413,13 @@ TransientPanelWindow {
         if (root.wallpaperCount <= 0 || hand.width <= 0 || scrollAnimation.running)
             return;
 
-        // Only follow the scroll while the user is actually dragging or
-        // flicking the hand. Programmatic recentring also moves contentX and
-        // must not be mistaken for navigation.
-        if (!hand.moving && !hand.flicking)
+        // Only follow the scroll while the user is actually dragging, flicking
+        // or feeding the wheel. Programmatic recentring also moves contentX and
+        // must not be mistaken for navigation, and once the wheel has stopped
+        // the panel has already committed to a card: the final glide must not
+        // drag focus back through the cards on the way there.
+        if (!hand.moving && !hand.flicking
+                && !(root.wheelScrolling && wheelIdle.running))
             return;
 
         const index = Switcher.indexForContentX(hand.contentX, root.cardStride,
@@ -255,13 +427,8 @@ TransientPanelWindow {
         if (index < 0)
             return;
 
-        if (index !== root.focusIndex) {
-            root.focusIndex = index;
-            root.targetIndex = index;
-            const url = String(root.wallpaperModel.get(index, "fileUrl"));
-            if (url.length > 0)
-                root.focusedFile = url;
-        }
+        if (index !== root.focusIndex)
+            root.focusWallpaper(index);
     }
 
     function settle(): void {
@@ -349,21 +516,23 @@ TransientPanelWindow {
     }
 
     onOpenChanged: {
-        if (!root.open)
+        if (!root.open) {
+            root.stopWheelScroll();
             return;
+        }
 
         // Cache discovery is deliberately deferred during shell startup. An
         // explicit panel open makes it user-facing work and accelerates it.
         WallpaperService.scheduleVideoReconcile();
         WallpaperService.expeditePendingWork();
 
+        root.stopWheelScroll();
         root.pendingVideoSelection = "";
         const selected = root.selectedIndex >= 0
             ? Math.max(0, Math.min(root.wallpaperCount - 1, root.selectedIndex)) : 0;
-        root.focusIndex = selected;
-        root.targetIndex = selected;
-        root.focusedFile = root.wallpaperCount > 0
-            ? String(root.wallpaperModel.get(selected, "fileUrl")) : "";
+        root.focusWallpaper(selected);
+        if (root.wallpaperCount <= 0)
+            root.focusedFile = "";
 
         Qt.callLater(() => {
             switcher.forceActiveFocus(Qt.PopupFocusReason);
@@ -401,7 +570,44 @@ TransientPanelWindow {
 
         target: root
         property: "fanProgress"
-        onFinished: root.completeTransition(root.transitionGeneration)
+        onFinished: root.noteTransitionAnimationFinished()
+    }
+
+    NumberAnimation {
+        id: cardAnimation
+
+        target: root
+        property: "cardProgress"
+        // The per-card smoothstep provides the easing; the master clock stays
+        // linear so the delays line up with the intended stagger.
+        easing.type: Easing.Linear
+        onFinished: root.noteTransitionAnimationFinished()
+    }
+
+    NumberAnimation {
+        id: backdropAnimation
+
+        target: root
+        property: "backdropOpacity"
+        easing.type: Easing.InOutCubic
+        onFinished: root.noteTransitionAnimationFinished()
+    }
+
+    // The hand chases its target once per frame, so the follow is independent
+    // of how often wheel events arrive.
+    FrameAnimation {
+        id: wheelPhysics
+
+        running: false
+        onTriggered: root.advanceWheel(frameTime)
+    }
+
+    Timer {
+        id: wheelIdle
+
+        interval: root.wheelIdleDelay
+        repeat: false
+        onTriggered: root.finishWheel()
     }
 
     FocusScope {
@@ -409,6 +615,42 @@ TransientPanelWindow {
 
         anchors.fill: parent
         focus: root.open
+
+        // A single wheel handler covers the whole switcher, so scrolling works
+        // over the cards, the header and the empty backdrop alike.
+        WheelHandler {
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+
+            onWheel: wheel => {
+                if (!root.interactive || root.wallpaperCount <= 0) {
+                    wheel.accepted = false;
+                    return;
+                }
+
+                const pixel = wheel.pixelDelta;
+                const angle = wheel.angleDelta;
+                const pixelDelta = Math.abs(pixel.x) > Math.abs(pixel.y)
+                    ? pixel.x : pixel.y;
+                const angleDelta = Math.abs(angle.x) > Math.abs(angle.y)
+                    ? angle.x : angle.y;
+
+                // One rule for every device: a discrete angle notch pushes the
+                // hand about a card, continuous pixel travel pushes it about
+                // as far as the fingers moved. Angle wins when both are present
+                // because compositors often attach a tiny pixel delta to a real
+                // notch; without that, one notch would take dozens of events.
+                const delta = Switcher.wheelScrollDelta(angleDelta, pixelDelta,
+                    root.wheelAnglePerNotch, root.wheelNotchDistance,
+                    root.wheelPixelGain);
+                if (delta === 0) {
+                    wheel.accepted = false;
+                    return;
+                }
+
+                root.pushWheel(delta);
+                wheel.accepted = true;
+            }
+        }
 
         Keys.onPressed: event => {
             switch (event.key) {
@@ -455,7 +697,7 @@ TransientPanelWindow {
                 GradientStop { position: 0.65; color: Qt.rgba(0, 0, 0, 0.42) }
                 GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.84) }
             }
-            opacity: Math.min(1, root.fanProgress * 1.4)
+            opacity: root.backdropOpacity * root.backdropStrength
         }
 
         DismissibleOverlay {
@@ -511,9 +753,10 @@ TransientPanelWindow {
                 focus: false
 
                 onMovementStarted: {
-                    // A key press may still be easing the hand; let the pointer
-                    // take over immediately instead of two animations writing
-                    // contentX at the same time.
+                    // A key press or wheel spin may still be moving the hand;
+                    // let the pointer take over immediately instead of two
+                    // sources writing contentX at the same time.
+                    root.stopWheelScroll();
                     scrollAnimation.stop();
                     root.dragStartIndex = Switcher.indexForContentX(hand.contentX,
                         root.cardStride, hand.leftMargin, root.wallpaperCount);
@@ -547,24 +790,29 @@ TransientPanelWindow {
                     readonly property real distance: Math.abs(delegateRoot.slots)
                     readonly property real angle: delegateRoot.slots * root.fanStep
                         * Math.PI / 180
-                    readonly property real entranceDelay: Math.min(0.55,
-                        delegateRoot.distance * 0.14)
-                    readonly property real deal: Math.max(0, Math.min(1,
-                        (root.fanProgress - delegateRoot.entranceDelay)
-                            / Math.max(0.001, 1 - delegateRoot.entranceDelay)))
+                    readonly property real dealDelay: Switcher.staggerDelay(
+                        delegateRoot.distance, root.cardStaggerStep,
+                        root.cardStaggerMaxDelay)
+                    // One continuous value drives both directions: going up it
+                    // is the entrance, going back down it is the exit. The
+                    // mirror happens for free because the stagger window is
+                    // part of the same curve.
+                    readonly property real rise: Switcher.staggerIn(
+                        root.cardProgress, delegateRoot.dealDelay,
+                        root.cardStaggerWindow)
                     readonly property real edgeFade: delegateRoot.distance <= root.fadeStart
                         ? 1 : Math.max(0, (root.visibleSlots - delegateRoot.distance)
                             / Math.max(0.001, root.visibleSlots - root.fadeStart))
                     readonly property real clampedSelection: Math.max(0,
                         Math.min(1.1, delegateRoot.selectionStrength))
                     readonly property real focusStrength: delegateRoot.clampedSelection
-                        * delegateRoot.deal
+                        * delegateRoot.rise
                     readonly property real focusLift: root.focusLift
-                        * Math.pow(delegateRoot.clampedSelection, 1.3) * delegateRoot.deal
+                        * Math.pow(delegateRoot.clampedSelection, 1.3) * delegateRoot.rise
                     readonly property real fanOffset: root.fanRadius
-                        * Math.sin(delegateRoot.angle) * delegateRoot.deal
+                        * Math.sin(delegateRoot.angle)
                     readonly property real fanDrop: root.fanRadius
-                        * (1 - Math.cos(delegateRoot.angle)) * delegateRoot.deal
+                        * (1 - Math.cos(delegateRoot.angle))
                     readonly property bool isCurrent: String(WallpaperService.selectedFile)
                         === String(delegateRoot.fileUrl)
 
@@ -584,14 +832,20 @@ TransientPanelWindow {
 
                         width: root.cardWidth
                         height: root.cardHeight
-                        x: delegateRoot.fanOffset - delegateRoot.slots * root.cardStride
+                        // x, rotation and the fan arc stay at their resting
+                        // values in both directions. Only the vertical rise and
+                        // scale animate, so the cards retract down the exact
+                        // path they came up on and never fade.
+                        x: delegateRoot.fanOffset
+                            - delegateRoot.slots * root.cardStride
                         y: delegateRoot.height - height - root.cardBottomMargin
-                            + delegateRoot.fanDrop - delegateRoot.focusLift
-                            + (1 - delegateRoot.deal) * 18
-                        rotation: delegateRoot.slots * root.fanStep * delegateRoot.deal
-                        scale: (0.96 + delegateRoot.deal * 0.04)
+                            + delegateRoot.fanDrop
+                            - delegateRoot.focusLift
+                            + (1 - delegateRoot.rise) * root.cardTravelDistance
+                        rotation: delegateRoot.slots * root.fanStep
+                        scale: (0.95 + delegateRoot.rise * 0.05)
                             * (0.95 + delegateRoot.clampedSelection * 0.14)
-                        opacity: delegateRoot.edgeFade * delegateRoot.deal
+                        opacity: delegateRoot.edgeFade
                         visible: delegateRoot.edgeFade > 0
                         transformOrigin: Item.Bottom
 
@@ -608,7 +862,6 @@ TransientPanelWindow {
 
                             onActivated: root.handleCardActivated(delegateRoot.index)
                             onImageFailed: root.markWallpaperFailed(delegateRoot.fileUrl)
-                            onScrollStep: direction => root.stepFocus(direction)
                         }
                     }
                 }

@@ -23,7 +23,6 @@ Item {
     property real focusStrength: 0
     property bool current: false
     property bool failed: false
-    property real wheelAccumulator: 0
 
     readonly property alias hovered: cardHover.hovered
     readonly property bool isVideo: WallpaperService.isVideoSource(root.fileUrl)
@@ -96,7 +95,6 @@ Item {
 
     signal activated()
     signal imageFailed()
-    signal scrollStep(int direction)
 
     Accessible.role: Accessible.Button
     Accessible.name: root.caption
@@ -282,32 +280,6 @@ Item {
             font.capitalization: Font.Capitalize
             font.weight: Font.Medium
             elide: Text.ElideRight
-        }
-    }
-
-    WheelHandler {
-        onWheel: wheel => {
-            const pixel = wheel.pixelDelta;
-            const angle = wheel.angleDelta;
-            const hasPixels = pixel.x !== 0 || pixel.y !== 0;
-            const pixelDelta = Math.abs(pixel.x) > Math.abs(pixel.y)
-                ? pixel.x : pixel.y;
-            const angleDelta = Math.abs(angle.x) > Math.abs(angle.y)
-                ? angle.x : angle.y;
-            const delta = hasPixels ? pixelDelta : angleDelta / 120 * 48;
-
-            if (delta === 0) {
-                wheel.accepted = false;
-                return;
-            }
-
-            root.wheelAccumulator += delta;
-            if (Math.abs(root.wheelAccumulator) >= 48) {
-                const direction = root.wheelAccumulator > 0 ? 1 : -1;
-                root.wheelAccumulator = 0;
-                root.scrollStep(direction);
-            }
-            wheel.accepted = true;
         }
     }
 

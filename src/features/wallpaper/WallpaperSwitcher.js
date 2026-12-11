@@ -143,6 +143,104 @@ function selectionStrength(distance) {
     return closeness * closeness * (3 - 2 * closeness);
 }
 
+// Delay before a card joins the wave, in normalised transition progress. The
+// square root makes the first neighbour wait noticeably while later cards join
+// with shorter and shorter gaps, so the hand starts slow and then accelerates
+// instead of doling every card out at the same rhythm.
+function staggerDelay(distance, step, maxDelay) {
+    const value = Number(distance);
+    const spacing = Number(step);
+    const cap = Number(maxDelay);
+    if (!Number.isFinite(value) || value <= 0
+            || !Number.isFinite(spacing) || spacing <= 0)
+        return 0;
+
+    const wait = spacing * Math.sqrt(value);
+    return Number.isFinite(cap) && cap >= 0 ? Math.min(cap, wait) : wait;
+}
+
+// Normalised position of a card inside its stagger window. Zero before the
+// delay, one after the window ends.
+function staggerWindow(progress, delay, span) {
+    const value = Number(progress);
+    const start = Number(delay);
+    const duration = Number(span);
+    if (!Number.isFinite(value) || !Number.isFinite(start)
+            || !Number.isFinite(duration) || duration <= 0)
+        return 0;
+
+    return Math.max(0, Math.min(1, (value - start) / duration));
+}
+
+// Snappy entrance curve: the card leaves the bottom edge at speed and settles
+// softly into its slot. A cubic ease-out keeps the motion quick without an
+// overshoot spring. Running it backwards gives the exit for free: the cards
+// retract along the same vertical path with the stagger mirrored.
+function staggerIn(progress, delay, span) {
+    const t = staggerWindow(progress, delay, span);
+    return 1 - Math.pow(1 - t, 3);
+}
+
+// Push the scroll target by one input delta, keeping it inside the hand's
+// travel. The target is where the hand is headed; it can sit ahead of the hand
+// while the wheel is still being turned, so fast input adds up instead of
+// being clamped to one card per event.
+function pushScrollTarget(target, delta, min, max) {
+    const current = Number(target);
+    const push = Number(delta);
+    if (!Number.isFinite(current) || !Number.isFinite(push))
+        return 0;
+
+    let next = current + push;
+    const low = Number(min);
+    const high = Number(max);
+    if (Number.isFinite(low) && Number.isFinite(high) && low <= high)
+        next = Math.max(low, Math.min(high, next));
+    return next;
+}
+
+// Frame-rate independent exponential follow. The hand covers the same fraction
+// of the remaining gap per time constant regardless of frame rate, so a light
+// nudge moves a little, while a hard spin leaves a long gap and moves fast.
+function approachScroll(position, target, dt, responseTime) {
+    const current = Number(position);
+    const destination = Number(target);
+    const step = Number(dt);
+    const tau = Number(responseTime);
+    if (!Number.isFinite(current) || !Number.isFinite(destination))
+        return 0;
+    if (!Number.isFinite(step) || step <= 0
+            || !Number.isFinite(tau) || tau <= 0)
+        return current;
+
+    return current + (destination - current) * (1 - Math.exp(-step / tau));
+}
+
+// Convert one wheel event into pixels of hand travel. An angle delta is a
+// discrete mouse notch (120 units per notch) and maps to a fixed part of a
+// card; a pixel delta is continuous trackpad travel and moves the hand almost
+// one-to-one. Angle wins when both are present because compositors often
+// attach a tiny pixel delta to a real notch. Positive means "advance".
+function wheelScrollDelta(angleDelta, pixelDelta, anglePerNotch, notchPixels,
+        pixelGain) {
+    const angle = Number(angleDelta);
+    const perNotch = Number(anglePerNotch);
+    const notch = Number(notchPixels);
+    if (Number.isFinite(angle) && angle !== 0) {
+        if (!Number.isFinite(perNotch) || perNotch <= 0
+                || !Number.isFinite(notch))
+            return 0;
+        return -angle / perNotch * notch;
+    }
+
+    const pixels = Number(pixelDelta);
+    const gain = Number(pixelGain);
+    if (!Number.isFinite(pixels) || pixels === 0
+            || !Number.isFinite(gain) || gain <= 0)
+        return 0;
+    return -pixels * gain;
+}
+
 // True when a pointer went down and up without turning into a scroll.
 function isTap(pressX, pressY, releaseX, releaseY, threshold) {
     const dx = Number(releaseX) - Number(pressX);
