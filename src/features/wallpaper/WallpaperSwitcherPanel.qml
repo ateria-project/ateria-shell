@@ -45,11 +45,16 @@ TransientPanelWindow {
     property string focusedFile: ""
     property int dragStartIndex: -1
 
+    // A short pop on the card that was just applied. The hand stays open after
+    // a pick, so the card needs to acknowledge the choice itself. The revision
+    // is bumped on every pick and the matching delegate plays the animation.
+    property int selectionPulseIndex: -1
+    property int selectionPulseRevision: 0
+
     // Image decode failures are remembered outside delegates because ListView
     // delegates may be destroyed/reused while scrolling.
     property var failedWallpapers: ({})
     property bool lastCycleForward: true
-    property string pendingVideoSelection: ""
 
     // 0 = hand hidden below the screen, 1 = fully fanned. Driven by the surface
     // transition rather than the generic slide helpers. `fanProgress` moves the
@@ -194,30 +199,14 @@ TransientPanelWindow {
         SurfaceController.close("wallpaper");
     }
 
-    function selectWallpaper(url, isVideo): void {
+    // Apply a wallpaper but keep the hand on screen: selecting is browsing,
+    // not leaving. The switcher only exits on Escape, a backdrop click or an
+    // explicit close from the IPC.
+    function selectWallpaper(url): void {
         const selectedUrl = String(url);
-        if (isVideo && !WallpaperService.isSelectable(selectedUrl))
+        if (selectedUrl.length === 0)
             return;
 
-        if (isVideo) {
-            // Close without starting MediaPlayer work. Once the panel is gone,
-            // the wallpaper renderer can load and reveal the video smoothly.
-            root.pendingVideoSelection = selectedUrl;
-            root.closeSwitcher();
-            return;
-        }
-
-        root.pendingVideoSelection = "";
-        WallpaperService.setSelectedFile(selectedUrl);
-        root.closeSwitcher();
-    }
-
-    onFullyClosed: {
-        if (root.pendingVideoSelection.length === 0)
-            return;
-
-        const selectedUrl = root.pendingVideoSelection;
-        root.pendingVideoSelection = "";
         WallpaperService.setSelectedFile(selectedUrl);
     }
 
@@ -471,7 +460,9 @@ TransientPanelWindow {
                 || !WallpaperService.isSelectable(url))
             return;
 
-        root.selectWallpaper(url, WallpaperService.isVideoSource(url));
+        root.selectWallpaper(url);
+        root.selectionPulseIndex = index;
+        root.selectionPulseRevision += 1;
     }
 
     function activateFocused(): void {
@@ -483,8 +474,8 @@ TransientPanelWindow {
             return;
 
         // Clicking a card that is not already under the centre first rolls it
-        // into place. Only a centred card is applied, so browsing never closes
-        // the panel by accident.
+        // into place. Only a centred card is applied, so browsing never
+        // switches wallpaper by accident.
         const centered = !scrollAnimation.running
             && !hand.moving
             && !hand.flicking
@@ -527,7 +518,6 @@ TransientPanelWindow {
         WallpaperService.expeditePendingWork();
 
         root.stopWheelScroll();
-        root.pendingVideoSelection = "";
         const selected = root.selectedIndex >= 0
             ? Math.max(0, Math.min(root.wallpaperCount - 1, root.selectedIndex)) : 0;
         root.focusWallpaper(selected);
@@ -815,6 +805,14 @@ TransientPanelWindow {
                         * (1 - Math.cos(delegateRoot.angle))
                     readonly property bool isCurrent: String(WallpaperService.selectedFile)
                         === String(delegateRoot.fileUrl)
+                    // The panel bumps the revision when a card is applied; only
+                    // the matching card plays the acknowledgement pop.
+                    property int pulseRevision: root.selectionPulseRevision
+
+                    onPulseRevisionChanged: {
+                        if (delegateRoot.index === root.selectionPulseIndex)
+                            card.playSelectionPulse();
+                    }
 
                     // Lift and scale follow the card's distance from the middle
                     // instead of a discrete "selected" flag. The hand-off is then

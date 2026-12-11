@@ -54,16 +54,11 @@ Item {
     readonly property string thumbnail: {
         if (root.failed)
             return "";
-        if (!root.isVideo) {
-            // The current wallpaper already has a display-sized cache; use it
-            // so the centred card is not the last one to finish decoding.
-            if (String(root.fileUrl) === String(WallpaperService.source)) {
-                const cached = String(WallpaperService.playbackSource());
-                if (cached.length > 0)
-                    return cached;
-            }
+        // Always show the wallpaper file itself. Swapping to the display-sized
+        // playback cache when a card becomes current made the image element
+        // unload and reload on every selection, which read as a flicker.
+        if (!root.isVideo)
             return String(root.fileUrl);
-        }
         return root.videoEntry?.thumbnailStatus === "ready"
             ? String(root.videoEntry.thumbnailSource ?? "") : "";
     }
@@ -91,6 +86,15 @@ Item {
             from.g + (to.g - from.g) * t,
             from.b + (to.b - from.b) * t,
             from.a + (to.a - from.a) * t);
+    }
+
+    // Quick acknowledgement when this card is applied: a short scale pop, a
+    // primary ring flash around the art and a springy check badge. The hand
+    // stays open after a pick, so the card itself has to confirm the choice.
+    function playSelectionPulse(): void {
+        if (Motion.reducedMotion)
+            return;
+        selectionPulse.restart();
     }
 
     signal activated()
@@ -223,6 +227,8 @@ Item {
             }
 
             Rectangle {
+                id: currentBadge
+
                 visible: root.current
                 anchors {
                     top: parent.top
@@ -242,6 +248,21 @@ Item {
                     filled: true
                     weight: 600
                 }
+            }
+
+            // Ring that flashes once when the card is applied.
+            Rectangle {
+                id: selectionFlash
+
+                anchors {
+                    fill: parent
+                    margins: 1
+                }
+                radius: 9
+                color: "transparent"
+                border.width: 2
+                border.color: Theme.scheme.primary
+                opacity: 0
             }
         }
     }
@@ -280,6 +301,54 @@ Item {
             font.capitalization: Font.Capitalize
             font.weight: Font.Medium
             elide: Text.ElideRight
+        }
+    }
+
+    // One acknowledgement animation, shared by every way a card can be picked
+    // (click, Enter, IPC). The bounce starts from the current scale so a rapid
+    // second pick does not snap back to a stale size.
+    ParallelAnimation {
+        id: selectionPulse
+
+        SequentialAnimation {
+            NumberAnimation {
+                target: root
+                property: "scale"
+                to: 1.045
+                duration: Motion.scaledDuration(90)
+                easing.type: Easing.OutCubic
+            }
+            NumberAnimation {
+                target: root
+                property: "scale"
+                to: 1
+                duration: Motion.scaledDuration(280)
+                easing.type: Easing.OutBack
+                easing.overshoot: 1.6
+            }
+        }
+
+        SequentialAnimation {
+            NumberAnimation {
+                target: selectionFlash
+                property: "opacity"
+                from: 0.85
+                to: 0
+                duration: Motion.scaledDuration(420)
+                easing.type: Easing.OutCubic
+            }
+        }
+
+        SequentialAnimation {
+            NumberAnimation {
+                target: currentBadge
+                property: "scale"
+                from: 0.3
+                to: 1
+                duration: Motion.scaledDuration(300)
+                easing.type: Easing.OutBack
+                easing.overshoot: 2.2
+            }
         }
     }
 
