@@ -730,7 +730,7 @@ M3Panel {
                     enabled: !NetworkService.operationBusy
                         && NetworkService.validatePassword(root.credentialSecurity, passwordInput.text).length === 0
                     onClicked: {
-                        if (NetworkService.connectNetworkWithPassword(root.credentialNetworkId, passwordInput.text))
+                        if (NetworkService.connectWithPassword(root.credentialNetworkId, passwordInput.text))
                             passwordDialog.close();
                     }
                 }
