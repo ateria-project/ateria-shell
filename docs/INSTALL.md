@@ -2,7 +2,7 @@
 
 Ateria is a Quickshell configuration. It runs inside a Niri session and is normally installed as Quickshell's `default` configuration.
 
-The package list below uses Arch Linux names. Other distributions work too, but you will need to find the equivalent packages.
+Package names differ between distributions. The dependency section below covers Arch Linux, Fedora, Debian/Ubuntu and openSUSE; on other distributions you will need to find the equivalent packages.
 
 ## Before you start
 
@@ -15,6 +15,10 @@ You need:
 
 ## Install dependencies
 
+These install the shell itself plus the helpers used by individual features: NetworkManager and BlueZ, PipeWire, UPower, Matugen, clipboard history, brightness control, screen recording, Cava and the UI fonts.
+
+### Arch Linux
+
 ```sh
 sudo pacman -S --needed \
   quickshell qt6-base qt6-declarative qt6-multimedia qt6-wayland \
@@ -26,7 +30,58 @@ sudo pacman -S --needed \
   ttf-material-symbols-variable ttf-google-sans ttf-google-sans-code-vf
 ```
 
-This installs the shell itself plus the helpers used by individual features: NetworkManager and BlueZ, PipeWire, UPower, Matugen, clipboard history, brightness control, screen recording, Cava and the UI fonts.
+### Fedora
+
+```sh
+sudo dnf install \
+  quickshell niri matugen cliphist \
+  qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtmultimedia-devel qt6-qtwayland-devel \
+  qt6-qt5compat qt6-qtimageformats qt6-qtsvg \
+  cmake ninja-build gcc-c++ pkgconf-pkg-config \
+  NetworkManager NetworkManager-libnm-devel bluez \
+  pipewire wireplumber upower python3 libnotify ffmpeg-free \
+  wl-clipboard brightnessctl ddcutil cava
+```
+
+`ffmpeg-free` is the Fedora build; the full `ffmpeg` is available from RPM Fusion if you need more codecs.
+
+### Debian / Ubuntu
+
+```sh
+sudo apt install \
+  qt6-base-dev qt6-declarative-dev qt6-multimedia-dev qt6-wayland-dev \
+  cmake ninja-build g++ pkg-config \
+  network-manager libnm-dev bluez \
+  pipewire wireplumber upower python3 libnotify-bin ffmpeg \
+  cliphist wl-clipboard brightnessctl ddcutil cava
+```
+
+### openSUSE
+
+```sh
+sudo zypper install \
+  niri cliphist \
+  qt6-base-devel qt6-declarative-devel qt6-multimedia-devel qt6-wayland-devel \
+  qt6-svg qt6-imageformats \
+  cmake ninja gcc-c++ pkg-config \
+  NetworkManager NetworkManager-devel bluez \
+  pipewire wireplumber upower python3 libnotify-tools ffmpeg \
+  wl-clipboard brightnessctl ddcutil cava
+```
+
+Multimedia packages on openSUSE may come from the Packman repository depending on your setup.
+
+### Packages that are not in every distribution
+
+Some components are missing from some distributions' repositories. Install them from the sources below if your package manager does not have them:
+
+| Package | Notes |
+| --- | --- |
+| quickshell | Fedora: `quickshell` (official) or COPR `errornointernet/quickshell`. Debian: testing/sid, or `trixie-backports` on Debian 13. Ubuntu: PPA `ppa:avengemedia/danklinux`. openSUSE: OBS `home:AvengeMedia:danklinux`. |
+| niri | Fedora: official or COPR `yalter/niri`. Ubuntu 25.10+: official. Debian: OBS `home:AvengeMedia:danklinux` or pacstall. openSUSE Tumbleweed: official. |
+| matugen | Fedora: official. Debian/Ubuntu: `cargo install matugen` or a GitHub release binary. openSUSE: OBS. |
+| gpu-screen-recorder | Fedora: COPR `brycensranch/gpu-screen-recorder-git`. Other distributions: build from source. |
+| UI fonts | Google Sans, Google Sans Code and Material Symbols. If your distribution has no package, download them and copy the files to `~/.local/share/fonts`, then run `fc-cache -f`. |
 
 > If you skip optional helpers, the rest of the shell still runs. The related feature will stay unavailable until you install the missing package.
 

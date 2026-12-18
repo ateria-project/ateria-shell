@@ -41,7 +41,7 @@ A Material 3 desktop shell for [Niri](https://github.com/YaLTeR/niri), built wit
 
 ## Install
 
-Ateria targets Arch Linux and Niri. See [docs/INSTALL.md](docs/INSTALL.md) for packages and setup.
+Ateria targets Linux with Niri. See [docs/INSTALL.md](docs/INSTALL.md) for packages and setup - it covers Arch Linux, Fedora, Debian/Ubuntu and openSUSE.
 
 ## Documentation
 
