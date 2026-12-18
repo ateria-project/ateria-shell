@@ -10,7 +10,14 @@ import "CalendarHolidayParser.js" as Parser
 QtObject {
     id: root
 
-    readonly property string dataDirectory: StandardPaths.writableLocation(StandardPaths.GenericDataLocation) + "/ateria"
+    readonly property string dataDirectory: {
+        let path = String(StandardPaths.writableLocation(StandardPaths.GenericDataLocation));
+        if (path.startsWith("file://"))
+            path = decodeURIComponent(path.slice(7));
+        else if (path.startsWith("file:"))
+            path = decodeURIComponent(path.slice(5));
+        return path.replace(/\/+$/, "") + "/ateria";
+    }
     readonly property string eventsFile: root.dataDirectory + "/calendar-events.json"
     readonly property int revision: root._revision
 
@@ -215,5 +222,11 @@ QtObject {
         preload: false
         watchChanges: false
         printErrors: false
+
+        onSaveFailed: error => {
+            root.lastError = qsTr("Could not save local events: ")
+                + FileViewError.toString(error);
+            root.lastErrorIsValidation = false;
+        }
     }
 }

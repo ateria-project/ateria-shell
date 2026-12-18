@@ -28,9 +28,9 @@ Scope {
 
     IpcHandler {
         target: "osd"
-        function volumeUp(): void { OsdService.increaseVolume(); }
-        function volumeDown(): void { OsdService.decreaseVolume(); }
-        function mute(): void { OsdService.toggleMute(); }
+        function volumeUp(): void { AudioService.increaseOutputVolume(); }
+        function volumeDown(): void { AudioService.decreaseOutputVolume(); }
+        function mute(): void { AudioService.toggleOutputMute(); }
         function brightnessUp(): void { OsdService.increaseBrightness(); }
         function brightnessDown(): void { OsdService.decreaseBrightness(); }
     }
@@ -112,7 +112,7 @@ Scope {
                 hasData: WeatherService.hasData,
                 location: WeatherService.resolvedLocation,
                 temperature: WeatherService.temperature,
-                days: WeatherService.daily.length,
+                days: WeatherService.dailyForecast.length,
                 error: WeatherService.lastError
             });
         }
