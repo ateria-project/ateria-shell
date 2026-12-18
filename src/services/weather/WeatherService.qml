@@ -353,7 +353,7 @@ QtObject {
         root.requestJson(url, function(data) {
             const result = data && data.results ? data.results[0] : null;
             if (!result) {
-                callback(false, qsTr("Location not found"));
+                root.geocodeFallback(requested, callback);
                 return;
             }
 
@@ -371,6 +371,47 @@ QtObject {
             root.resolvedLocation = root.locationLabel([result.name, result.admin1, result.country_code]);
             root.resolvedLocationName = root.shortLocationLabel([result.name, result.admin1, result.country_code]);
             root.resolvedCountryCode = String(result.country_code ?? "").trim().toUpperCase();
+            root.resolvedFor = requested;
+            root.autoResolvedAt = 0;
+            root.hasCoordinates = true;
+            callback(true, "");
+        }, function(message) {
+            callback(false, message);
+        });
+    }
+
+    // Open-Meteo's gazetteer has no entry for many villages and districts.
+    // Retry the name with Photon (OpenStreetMap) before giving up.
+    function geocodeFallback(requested, callback) {
+        const url = "https://photon.komoot.io/api/?q="
+            + encodeURIComponent(requested)
+            + "&limit=1";
+        root.requestJson(url, function(data) {
+            const feature = data && Array.isArray(data.features) ? data.features[0] : null;
+            const coordinates = feature && feature.geometry ? feature.geometry.coordinates : null;
+            const longitude = coordinates ? Number(coordinates[0]) : NaN;
+            const latitude = coordinates ? Number(coordinates[1]) : NaN;
+            const properties = feature && feature.properties ? feature.properties : {};
+            // Photon matches fuzzily, so ignore a result whose name does not
+            // resemble the query instead of showing weather for a random place.
+            const normalizedQuery = requested.trim().toLowerCase();
+            const normalizedName = String(properties.name ?? "").trim().toLowerCase();
+            const nameMatches = normalizedName.length > 0
+                && (normalizedQuery === normalizedName
+                    || normalizedQuery.startsWith(normalizedName)
+                    || normalizedName.startsWith(normalizedQuery));
+            if (!nameMatches || !Number.isFinite(latitude) || !Number.isFinite(longitude)
+                    || latitude < -90 || latitude > 90
+                    || longitude < -180 || longitude > 180) {
+                callback(false, qsTr("Location not found"));
+                return;
+            }
+
+            root.latitude = latitude;
+            root.longitude = longitude;
+            root.resolvedLocation = root.locationLabel([properties.name, properties.county ?? properties.city ?? properties.state, properties.countrycode]);
+            root.resolvedLocationName = root.shortLocationLabel([properties.name, properties.county ?? properties.city ?? properties.state, properties.countrycode]);
+            root.resolvedCountryCode = String(properties.countrycode ?? "").trim().toUpperCase();
             root.resolvedFor = requested;
             root.autoResolvedAt = 0;
             root.hasCoordinates = true;
