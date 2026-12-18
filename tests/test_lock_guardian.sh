@@ -13,7 +13,7 @@ if [ ! -x "$helper" ]; then
 fi
 
 tmp=$(mktemp -d)
-trap 'kill "${fake_pid:-}" 2>/dev/null || true; rm -rf "$tmp"' EXIT INT TERM
+trap 'kill "${fake_pid:-}" "${guard_pid:-}" 2>/dev/null || true; rm -rf "$tmp"' EXIT INT TERM
 
 runtime="$tmp/runtime"
 mkdir -p "$runtime/ateria"
@@ -83,6 +83,31 @@ if kill -0 "$fake_pid" 2>/dev/null; then
 else
     check "unresponsive shell was terminated" dead dead
 fi
+fake_pid=""
+
+# A missing or unreadable heartbeat must be given the full timeout before a
+# takeover; treating it as instantly stale lets momentary I/O errors kill the
+# shell.
+rm -f "$marker"
+sleep 30 &
+fake_pid=$!
+write_state "$fake_pid" 1
+rm -f "$heartbeat"
+"$helper" --pid "$fake_pid" --token test-token --timeout 3000 \
+    --locker "$tmp/locker" >/dev/null 2>&1 &
+guard_pid=$!
+sleep 2.2
+if kill -0 "$guard_pid" 2>/dev/null; then
+    early_state=alive
+else
+    early_state=exited
+fi
+kill "$guard_pid" 2>/dev/null || true
+wait "$guard_pid" 2>/dev/null || true
+guard_pid=""
+check "missing heartbeat waits for the timeout" "$early_state" "alive"
+kill "$fake_pid" 2>/dev/null || true
+wait "$fake_pid" 2>/dev/null || true
 fake_pid=""
 
 # An unlocked state means a normal unlock won; the guardian must exit without

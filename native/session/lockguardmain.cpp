@@ -181,6 +181,7 @@ int main(int argc, char *argv[])
                 .arg(timeoutMs));
 
     int staleTicks = 0;
+    qint64 lastKnownHeartbeatMs = -1;
     auto *timer = new QTimer(&app);
     timer->setInterval(1000);
 
@@ -193,7 +194,19 @@ int main(int argc, char *argv[])
         }
 
         const bool alive = processAlive(shellPid);
-        const qint64 age = LockGuardState::heartbeatAgeMs();
+        const qint64 now = LockGuardState::monotonicNowMs();
+        const qint64 heartbeat = LockGuardState::readHeartbeatMs();
+        if (heartbeat >= 0) {
+            if (lastKnownHeartbeatMs < 0 || heartbeat > lastKnownHeartbeatMs)
+                lastKnownHeartbeatMs = heartbeat;
+        } else if (lastKnownHeartbeatMs < 0) {
+            // A missing heartbeat gets the full timeout from the first check
+            // instead of being treated as infinitely stale.
+            lastKnownHeartbeatMs = now;
+        }
+        const qint64 age = lastKnownHeartbeatMs < 0
+            ? state.timeoutMs + 1
+            : qMax<qint64>(0, now - lastKnownHeartbeatMs);
         if (alive && age <= state.timeoutMs) {
             staleTicks = 0;
             return;

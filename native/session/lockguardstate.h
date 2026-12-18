@@ -135,10 +135,6 @@ inline bool touchHeartbeat()
     if (!ensureDirectory())
         return false;
 
-    QFile file(heartbeatPath());
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
-        return false;
-
     // CLOCK_MONOTONIC does not advance while the machine is suspended, so a
     // suspend/resume cycle is not mistaken for an unresponsive shell.
     timespec now{};
@@ -146,11 +142,39 @@ inline bool touchHeartbeat()
     const qint64 milliseconds = static_cast<qint64>(now.tv_sec) * 1000
         + static_cast<qint64>(now.tv_nsec) / 1000000;
 
-    file.write(QByteArray::number(milliseconds));
-    file.flush();
+    // Replace the heartbeat atomically. Writing it in place truncates the
+    // file before the new timestamp is stored, so the guardian can observe an
+    // empty file and mistake a healthy shell for a frozen one.
+    QSaveFile file(heartbeatPath());
+    if (!file.open(QIODevice::WriteOnly))
+        return false;
+    const QByteArray data = QByteArray::number(milliseconds);
+    if (file.write(data) != data.size()) {
+        file.cancelWriting();
+        return false;
+    }
+    if (!file.commit())
+        return false;
+
     QFile::setPermissions(heartbeatPath(),
                           QFileDevice::ReadOwner | QFileDevice::WriteOwner);
     return true;
+}
+
+// Returns the raw monotonic timestamp, or -1 when the heartbeat cannot be
+// read or parsed. A timestamp of 0 is kept as-is so stale sentinels are still
+// recognised as stale.
+inline qint64 readHeartbeatMs()
+{
+    QFile file(heartbeatPath());
+    if (!file.open(QIODevice::ReadOnly))
+        return -1;
+
+    bool ok = false;
+    const qint64 timestamp = file.readAll().trimmed().toLongLong(&ok);
+    if (!ok || timestamp < 0)
+        return -1;
+    return timestamp;
 }
 
 inline qint64 monotonicNowMs()
@@ -163,13 +187,8 @@ inline qint64 monotonicNowMs()
 
 inline qint64 heartbeatAgeMs()
 {
-    QFile file(heartbeatPath());
-    if (!file.open(QIODevice::ReadOnly))
-        return std::numeric_limits<qint64>::max();
-
-    bool ok = false;
-    const qint64 timestamp = file.readAll().trimmed().toLongLong(&ok);
-    if (!ok || timestamp <= 0)
+    const qint64 timestamp = readHeartbeatMs();
+    if (timestamp < 0)
         return std::numeric_limits<qint64>::max();
 
     return monotonicNowMs() - timestamp;
