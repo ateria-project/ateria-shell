@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import Quickshell
 import qs.src.app
 import qs.src.core.settings
@@ -161,12 +162,15 @@ PanelWindow {
     onMetricsRevisionChanged: window.updateTaskbarModeLater()
 
     Connections {
-        target: window
+        // PanelWindow is a ProxyWindowBase, not a QQuickWindow, so it has no
+        // activeFocusItem of its own. The attached Window object exposes the
+        // backing window's focus item.
+        target: window.contentItem.Window
 
         // Keyboard activation still has a meaningful anchor: the focused bar
         // widget. Hover covers pointer activation, focus covers Tab/Enter.
         function onActiveFocusItemChanged(): void {
-            const item = window.activeFocusItem;
+            const item = window.contentItem.Window.activeFocusItem;
             if (!item) {
                 SurfaceController.clearTriggerAnchor("focus");
                 return;

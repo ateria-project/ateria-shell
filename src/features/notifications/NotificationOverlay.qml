@@ -128,7 +128,7 @@ TransientPanelWindow {
     Connections {
         target: SurfaceController
 
-        function onNotificationPanelOpenChanged() {
+        function onNotificationsOpenChanged() {
             if (SurfaceController.notificationsOpen)
                 NotificationOverlayController.hide();
         }
