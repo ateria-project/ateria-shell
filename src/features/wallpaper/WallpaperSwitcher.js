@@ -108,6 +108,36 @@ function replacementIndexAfterDelete(index, count) {
     return removed < total - 1 ? removed + 1 : removed - 1;
 }
 
+// Horizontal offset of a card from the middle of the fan. Spacing is widest
+// at the centre and shrinks linearly with distance, with a floor so the
+// outermost cards still separate: near cards get room to breathe, far cards
+// stack into a tighter deck. The result is the integral of that spacing, so
+// the curve is continuous and monotonic instead of snapping between bands.
+function fanOffset(slots, centerSpacing, falloff, minimumSpacing) {
+    const value = Number(slots);
+    const spacing = Number(centerSpacing);
+    if (!Number.isFinite(value) || value === 0
+            || !Number.isFinite(spacing) || spacing <= 0)
+        return 0;
+
+    const shrink = Number(falloff);
+    const rate = Number.isFinite(shrink) && shrink > 0 ? shrink : 0;
+    const floor = Number(minimumSpacing);
+    const minimum = Number.isFinite(floor) ? Math.max(0, Math.min(1, floor)) : 0;
+
+    const distance = Math.abs(value);
+    let travelled = distance;
+    if (rate > 0) {
+        const turn = Math.max(0, (1 - minimum) / rate);
+        if (distance <= turn)
+            travelled = distance - rate * distance * distance / 2;
+        else
+            travelled = turn - rate * turn * turn / 2
+                + minimum * (distance - turn);
+    }
+    return Math.sign(value) * spacing * travelled;
+}
+
 function stepIndex(index, delta, count) {
     const total = normalizeCount(count);
     if (total === 0)

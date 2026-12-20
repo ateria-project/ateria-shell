@@ -219,6 +219,47 @@ TestCase {
         compare(Switcher.resolveDropIndex(99, origin(19) - 12, stride, margin, 20), 18);
     }
 
+    // --- Fan spacing --------------------------------------------------------
+
+    function test_fan_offset_is_linear_without_falloff() {
+        compare(Switcher.fanOffset(0, 160, 0, 0), 0);
+        fuzzyCompare(Switcher.fanOffset(2, 160, 0, 0), 320, 0.0001);
+        fuzzyCompare(Switcher.fanOffset(-3, 160, 0, 0), -480, 0.0001);
+    }
+
+    function test_fan_offset_is_symmetric() {
+        for (let slot = 0.5; slot <= 7; slot += 0.5) {
+            fuzzyCompare(Switcher.fanOffset(slot, 164, 0.12, 0.35),
+                -Switcher.fanOffset(-slot, 164, 0.12, 0.35), 0.0001);
+        }
+    }
+
+    function test_fan_offset_stacks_cards_toward_the_ends() {
+        const spacing = slot => Switcher.fanOffset(slot + 1, 164, 0.12, 0.35)
+            - Switcher.fanOffset(slot, 164, 0.12, 0.35);
+        verify(spacing(0) > spacing(2));
+        verify(spacing(2) > spacing(5));
+        // The floor keeps the outermost gap from collapsing to nothing.
+        verify(spacing(8) > 0);
+    }
+
+    function test_fan_offset_is_monotonic() {
+        let previous = -Infinity;
+        for (let slot = -8; slot <= 8; slot += 0.25) {
+            const value = Switcher.fanOffset(slot, 164, 0.12, 0.35);
+            verify(value > previous);
+            previous = value;
+        }
+    }
+
+    function test_fan_offset_handles_invalid_values() {
+        compare(Switcher.fanOffset(NaN, 164, 0.12, 0.35), 0);
+        compare(Switcher.fanOffset(Infinity, 164, 0.12, 0.35), 0);
+        compare(Switcher.fanOffset(2, 0, 0.12, 0.35), 0);
+        // Invalid tuning falls back to plain linear spacing.
+        compare(Switcher.fanOffset(2, 164, NaN, NaN), 328);
+    }
+
     // --- Selection easing ---------------------------------------------------
 
     function test_selection_is_full_at_the_centre_and_rests_by_a_slot() {

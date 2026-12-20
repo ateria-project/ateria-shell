@@ -28,11 +28,16 @@ TransientPanelWindow {
         Math.min(232, Math.round(root.surfaceWidth * 0.115)))
     readonly property int cardHeight: Math.round(root.cardWidth * 1.5)
     readonly property int cardStride: Math.max(128, Math.round(root.cardWidth * 0.74))
-    readonly property real fanStep: 9
+    readonly property real fanStep: 6
     readonly property real fanRadius: root.cardStride
         / Math.sin(root.fanStep * Math.PI / 180)
-    readonly property real visibleSlots: 5.2
-    readonly property real fadeStart: 4.6
+    // Spacing curve for the horizontal spread: widest around the middle,
+    // shrinking gently toward the ends so the outer cards tighten without
+    // folding the hand back toward the centre.
+    readonly property real fanSpacingFalloff: 0.06
+    readonly property real fanMinimumSpacing: 0.45
+    readonly property real visibleSlots: 6.4
+    readonly property real fadeStart: 6.0
     readonly property int focusLift: 44
     readonly property int cardAreaHeight: root.cardHeight + root.cardBottomMargin
         + root.focusLift + 40
@@ -935,8 +940,11 @@ TransientPanelWindow {
                         * delegateRoot.rise
                     readonly property real focusLift: root.focusLift
                         * Math.pow(delegateRoot.clampedSelection, 1.3) * delegateRoot.rise
-                    readonly property real fanOffset: root.fanRadius
-                        * Math.sin(delegateRoot.angle)
+                    readonly property real fanOffset: Switcher.fanOffset(
+                        delegateRoot.slots,
+                        root.cardStride,
+                        root.fanSpacingFalloff,
+                        root.fanMinimumSpacing)
                     readonly property real fanDrop: root.fanRadius
                         * (1 - Math.cos(delegateRoot.angle))
                     readonly property bool isCurrent: String(WallpaperService.selectedFile)
