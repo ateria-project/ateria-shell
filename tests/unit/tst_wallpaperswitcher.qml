@@ -351,6 +351,60 @@ TestCase {
         compare(Switcher.staggerIn(0.5, 0, -1), 0);
     }
 
+    function test_stagger_enter_is_faster_than_the_exit_curve() {
+        // The slide up reaches the slot sooner than the soft retraction curve.
+        verify(Switcher.staggerEnter(0.3, 0, 0.5, 0.6)
+            > Switcher.staggerIn(0.3, 0, 0.5));
+    }
+
+    function test_stagger_enter_seats_with_a_whisper_of_overshoot() {
+        compare(Switcher.staggerEnter(0, 0, 0.5, 0.6), 0);
+        compare(Switcher.staggerEnter(0.5, 0, 0.5, 0.6), 1);
+        const peak = Switcher.staggerEnter(0.4, 0, 0.5, 0.6);
+        verify(peak > 1);
+        verify(peak < 1.02);
+    }
+
+    function test_stagger_enter_without_spring_never_overshoots() {
+        for (let progress = 0; progress <= 0.5; progress += 0.025)
+            verify(Switcher.staggerEnter(progress, 0, 0.5, 0) <= 1);
+        compare(Switcher.staggerEnter(0.4, 0, 0.5, 0),
+            Switcher.staggerIn(0.4, 0, 0.5));
+    }
+
+    function test_stagger_enter_handles_invalid_values() {
+        compare(Switcher.staggerEnter(NaN, 0, 0.5, 0.6), 0);
+        compare(Switcher.staggerEnter(0.5, NaN, 0.5, 0.6), 0);
+        compare(Switcher.staggerEnter(0.5, 0, 0, 0.6), 0);
+        // A missing or invalid spring falls back to the plain ease-out.
+        compare(Switcher.staggerEnter(0.4, 0, 0.5, NaN),
+            Switcher.staggerIn(0.4, 0, 0.5));
+    }
+
+    function test_stagger_span_grows_with_distance() {
+        // Outer cards animate for longer than inner ones, so their slide up
+        // is slower.
+        verify(Switcher.staggerSpan(3, 0.5, 0.05, 1)
+            > Switcher.staggerSpan(1, 0.5, 0.05, 1));
+        fuzzyCompare(Switcher.staggerSpan(2, 0.5, 0.05, 1), 0.6, 0.0000001);
+    }
+
+    function test_stagger_span_respects_remaining_progress() {
+        // Never runs past the end of the master clock.
+        fuzzyCompare(Switcher.staggerSpan(6, 0.5, 0.05, 0.4), 0.4, 0.0000001);
+    }
+
+    function test_stagger_span_handles_invalid_values() {
+        compare(Switcher.staggerSpan(NaN, 0.5, 0.05, 1), 0);
+        compare(Switcher.staggerSpan(2, 0, 0.05, 1), 0);
+        fuzzyCompare(Switcher.staggerSpan(2, 0.5, NaN, 1), 0.5, 0.0000001);
+        fuzzyCompare(Switcher.staggerSpan(2, 0.5, 0.05, NaN), 0.6, 0.0000001);
+    }
+
+    function test_stagger_in_keeps_the_soft_exit_curve() {
+        fuzzyCompare(Switcher.staggerIn(0.5, 0, 1), 0.875, 0.0000001);
+    }
+
     // --- Exit mirrors the entrance ------------------------------------------
 
     function test_exit_runs_the_entrance_stagger_backwards() {

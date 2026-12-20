@@ -215,17 +215,40 @@ function staggerWindow(progress, delay, span) {
 }
 
 // Snappy entrance curve: the card leaves the bottom edge at speed and settles
-// softly into its slot with a whisper of spring, instead of moving at a
-// constant rate. Running it backwards gives the exit for free: the cards
-// retract along the same vertical path with the stagger mirrored.
-function staggerIn(progress, delay, span) {
+// softly into its slot. `spring` adds a small ease-out-back overshoot, used
+// only on the card in the middle; neighbours land without a bounce.
+function staggerEnter(progress, delay, span, spring) {
     const t = staggerWindow(progress, delay, span);
-    // Ease-out-back with a small overshoot so the landing feels physical
-    // without visibly bouncing the card past its slot.
-    const back = 0.6;
+    const requested = Number(spring);
+    const back = Number.isFinite(requested) ? Math.max(0, requested) : 0;
     const remaining = t - 1;
     return 1 + (back + 1) * remaining * remaining * remaining
         + back * remaining * remaining;
+}
+
+// Window length for one card's rise. Farther cards animate for longer than
+// the centred one, so the slide up slows down toward the edges of the hand.
+// `remaining` is the progress left before the master clock ends; the window is
+// capped by it so every card still lands inside its slot.
+function staggerSpan(distance, base, step, remaining) {
+    const d = Math.abs(Number(distance));
+    const b = Number(base);
+    if (!Number.isFinite(d) || !Number.isFinite(b) || b <= 0)
+        return 0;
+
+    const grow = Number(step);
+    const span = b + (Number.isFinite(grow) && grow > 0 ? grow * d : 0);
+    const left = Number(remaining);
+    if (Number.isFinite(left) && left >= 0)
+        return Math.min(left, span);
+    return span;
+}
+
+// Soft ease-out used when the hand retracts: quick at first, gentle at the
+// bottom edge, with no overshoot on the way out.
+function staggerIn(progress, delay, span) {
+    const t = staggerWindow(progress, delay, span);
+    return 1 - Math.pow(1 - t, 3);
 }
 
 // Push the scroll target by one input delta, keeping it inside the hand's

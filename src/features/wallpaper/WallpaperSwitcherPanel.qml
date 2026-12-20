@@ -73,18 +73,30 @@ TransientPanelWindow {
     // rail into place; `cardProgress` runs the per-card entrance/exit wave.
     property real fanProgress: 0
     property real cardProgress: 0
+    property bool cardEntering: true
     property int transitionGeneration: -1
 
     // Per-card stagger. Each slot away from the middle waits a little longer,
     // but the wait grows with the square root of the distance, so the first
     // neighbour arrives with a beat and the rest of the hand accelerates after
-    // it. The same curve runs backwards on exit, so the cards retract down the
-    // exact path they came up on: the last cards to arrive leave first and the
-    // centred card leaves last. Cards travel a full card-area height so they
-    // start and finish completely below the visible edge.
-    readonly property real cardStaggerStep: 0.18
-    readonly property real cardStaggerMaxDelay: 0.5
-    readonly property real cardStaggerWindow: 0.5
+    // it. Entrance and exit keep separate tuning: the slide up is a wider,
+    // springier wave, while the retraction keeps its original softer curve so
+    // the last cards to arrive are still the first to leave. Cards travel a
+    // full card-area height so they start and finish completely below the
+    // visible edge.
+    readonly property real enterStaggerStep: 0.1
+    readonly property real enterStaggerMaxDelay: 0.25
+    readonly property real enterStaggerWindow: 0.45
+    // Farther cards get a longer rise window: the slide up slows down as the
+    // card leaves the middle of the hand. The delay cap is kept low so the
+    // outer cards still have clock left to spend on their longer travel.
+    readonly property real enterStaggerSpanStep: 0.06
+    // Only the centred card gets a touch of spring on landing; its neighbours
+    // use the plain ease-out.
+    readonly property real enterStaggerSpring: 0.6
+    readonly property real exitStaggerStep: 0.12
+    readonly property real exitStaggerMaxDelay: 0.28
+    readonly property real exitStaggerWindow: 0.62
     readonly property real cardTravelDistance: root.cardAreaHeight
 
     // The dim is independent of the rail so it can ease in and out on its own
@@ -147,6 +159,7 @@ TransientPanelWindow {
 
     function runTransition(entering, generation): void {
         root.transitionGeneration = generation;
+        root.cardEntering = entering;
         fanAnimation.stop();
         cardAnimation.stop();
         backdropAnimation.stop();
@@ -175,7 +188,7 @@ TransientPanelWindow {
             fanAnimation.easing.bezierCurve = Motion.expressiveDefaultSpatialCurve;
             // The card wave runs alongside the rail, with the per-card curve
             // owning the motion rather than the master clock.
-            cardAnimation.duration = Math.max(1, Math.round(320 * cardRemaining));
+            cardAnimation.duration = Math.max(1, Math.round(380 * cardRemaining));
             // A slow, symmetrical fade keeps the dim from arriving as a flash
             // behind the cards.
             backdropAnimation.duration = Math.max(1,
@@ -921,15 +934,30 @@ TransientPanelWindow {
                     readonly property real angle: delegateRoot.slots * root.fanStep
                         * Math.PI / 180
                     readonly property real dealDelay: Switcher.staggerDelay(
-                        delegateRoot.distance, root.cardStaggerStep,
-                        root.cardStaggerMaxDelay)
+                        delegateRoot.distance,
+                        root.cardEntering ? root.enterStaggerStep
+                                          : root.exitStaggerStep,
+                        root.cardEntering ? root.enterStaggerMaxDelay
+                                          : root.exitStaggerMaxDelay)
+                    // Outer cards travel for longer, so their slide up is
+                    // slower than the centred card's.
+                    readonly property real dealSpan: root.cardEntering
+                        ? Switcher.staggerSpan(delegateRoot.distance,
+                            root.enterStaggerWindow,
+                            root.enterStaggerSpanStep,
+                            1 - delegateRoot.dealDelay)
+                        : root.exitStaggerWindow
                     // One continuous value drives both directions: going up it
                     // is the entrance, going back down it is the exit. The
                     // mirror happens for free because the stagger window is
                     // part of the same curve.
-                    readonly property real rise: Switcher.staggerIn(
-                        root.cardProgress, delegateRoot.dealDelay,
-                        root.cardStaggerWindow)
+                    readonly property real rise: root.cardEntering
+                        ? Switcher.staggerEnter(root.cardProgress,
+                            delegateRoot.dealDelay, delegateRoot.dealSpan,
+                            root.enterStaggerSpring
+                                * delegateRoot.selectionStrength)
+                        : Switcher.staggerIn(root.cardProgress,
+                            delegateRoot.dealDelay, root.exitStaggerWindow)
                     readonly property real edgeFade: delegateRoot.distance <= root.fadeStart
                         ? 1 : Math.max(0, (root.visibleSlots - delegateRoot.distance)
                             / Math.max(0.001, root.visibleSlots - root.fadeStart))
