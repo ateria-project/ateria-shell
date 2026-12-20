@@ -215,12 +215,17 @@ function staggerWindow(progress, delay, span) {
 }
 
 // Snappy entrance curve: the card leaves the bottom edge at speed and settles
-// softly into its slot. A cubic ease-out keeps the motion quick without an
-// overshoot spring. Running it backwards gives the exit for free: the cards
+// softly into its slot with a whisper of spring, instead of moving at a
+// constant rate. Running it backwards gives the exit for free: the cards
 // retract along the same vertical path with the stagger mirrored.
 function staggerIn(progress, delay, span) {
     const t = staggerWindow(progress, delay, span);
-    return 1 - Math.pow(1 - t, 3);
+    // Ease-out-back with a small overshoot so the landing feels physical
+    // without visibly bouncing the card past its slot.
+    const back = 0.6;
+    const remaining = t - 1;
+    return 1 + (back + 1) * remaining * remaining * remaining
+        + back * remaining * remaining;
 }
 
 // Push the scroll target by one input delta, keeping it inside the hand's

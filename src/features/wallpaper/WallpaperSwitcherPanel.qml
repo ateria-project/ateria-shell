@@ -82,9 +82,9 @@ TransientPanelWindow {
     // exact path they came up on: the last cards to arrive leave first and the
     // centred card leaves last. Cards travel a full card-area height so they
     // start and finish completely below the visible edge.
-    readonly property real cardStaggerStep: 0.12
-    readonly property real cardStaggerMaxDelay: 0.28
-    readonly property real cardStaggerWindow: 0.62
+    readonly property real cardStaggerStep: 0.18
+    readonly property real cardStaggerMaxDelay: 0.5
+    readonly property real cardStaggerWindow: 0.5
     readonly property real cardTravelDistance: root.cardAreaHeight
 
     // The dim is independent of the rail so it can ease in and out on its own
@@ -173,10 +173,9 @@ TransientPanelWindow {
             fanAnimation.duration = Math.max(1, Math.round(330 * fanRemaining));
             fanAnimation.easing.type = Motion.easingExpressiveSpatial;
             fanAnimation.easing.bezierCurve = Motion.expressiveDefaultSpatialCurve;
-            // The card wave outlasts the rail a little so the cards keep
-            // arriving after the stage is in place. Linear here lets the
-            // per-card curve own the motion.
-            cardAnimation.duration = Math.max(1, Math.round(350 * cardRemaining));
+            // The card wave runs alongside the rail, with the per-card curve
+            // owning the motion rather than the master clock.
+            cardAnimation.duration = Math.max(1, Math.round(320 * cardRemaining));
             // A slow, symmetrical fade keeps the dim from arriving as a flash
             // behind the cards.
             backdropAnimation.duration = Math.max(1,
