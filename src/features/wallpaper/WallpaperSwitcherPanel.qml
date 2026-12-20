@@ -10,6 +10,7 @@ import qs.src.design.components
 import qs.src.services.wallpaper
 import qs.src.services.workspace
 import qs.src.services.bar
+import qs.src.services.notifications
 import qs.src.app
 import "components"
 import "WallpaperNaming.js" as Naming
@@ -44,6 +45,12 @@ TransientPanelWindow {
     property int targetIndex: 0
     property string focusedFile: ""
     property int dragStartIndex: -1
+    // Single source of truth for the hand's position. ListView only recycles
+    // delegates; its own contentX/origin bookkeeping must never move the fan.
+    property real scrollX: 0
+    property real dragStartScroll: 0
+    property string deleteTargetUrl: ""
+    property string deleteTargetName: ""
 
     // A short pop on the card that was just applied. The hand stays open after
     // a pick, so the card needs to acknowledge the choice itself. The revision
@@ -101,7 +108,10 @@ TransientPanelWindow {
     readonly property int wallpaperCount: root.wallpaperModel.count
     readonly property int selectedIndex: {
         const selected = String(WallpaperService.selectedFile);
-        return selected.length > 0 ? root.wallpaperModel.indexOf(selected) : -1;
+        // Scan the model instead of FolderListModel.indexOf(): indexOf can
+        // disagree with get() while the folder is re-sorting after a delete.
+        return selected.length > 0
+            ? Switcher.indexOfFile(root.wallpaperModel, selected) : -1;
     }
     readonly property string focusedName: {
         if (root.wallpaperCount <= 0)
@@ -210,6 +220,52 @@ TransientPanelWindow {
         WallpaperService.setSelectedFile(selectedUrl);
     }
 
+    function requestDeleteFocused(): void {
+        if (!root.open || root.wallpaperCount <= 0 || deleteDialog.opened)
+            return;
+
+        const index = Switcher.clampIndex(root.focusIndex, root.wallpaperCount);
+        const url = String(root.wallpaperModel.get(index, "fileUrl"));
+        if (url.length === 0)
+            return;
+
+        const fileName = String(root.wallpaperModel.get(index, "fileName"));
+        const displayName = Naming.displayName(fileName);
+        root.deleteTargetUrl = url;
+        root.deleteTargetName = displayName.length > 0 ? displayName : fileName;
+        deleteDialog.open();
+    }
+
+    function confirmDeleteFocused(): void {
+        const source = root.deleteTargetUrl;
+        if (source.length === 0)
+            return;
+
+        root.stopWheelScroll();
+        scrollAnimation.stop();
+
+        const count = root.wallpaperCount;
+        const index = Switcher.indexOfFile(root.wallpaperModel, source);
+
+        const replacement = Switcher.replacementIndexAfterDelete(index, count);
+        const replacementUrl = index >= 0 && replacement >= 0 && replacement < count
+            ? String(root.wallpaperModel.get(replacement, "fileUrl")) : "";
+
+        if (!WallpaperService.deleteWallpaper(source)) {
+            const detail = WallpaperService.lastError.length > 0
+                ? WallpaperService.lastError : source;
+            NotificationService.notify(qsTr("Could not delete wallpaper"),
+                detail, "dialog-error");
+            return;
+        }
+
+        // Keep the hand on the card that takes the deleted card's place while
+        // the folder model drops the removed entry.
+        root.focusedFile = replacementUrl;
+        root.syncCurrentWallpaper();
+        root.scheduleSyncCurrentWallpaper();
+    }
+
     function isWallpaperFailed(url): bool {
         return root.failedWallpapers[String(url)] === true;
     }
@@ -277,7 +333,7 @@ TransientPanelWindow {
 
         scrollAnimation.stop();
         if (!root.wheelScrolling)
-            root.scrollTarget = hand.contentX;
+            root.scrollTarget = root.scrollX;
 
         const minX = root.contentXForIndex(0);
         const maxX = root.contentXForIndex(root.wallpaperCount - 1);
@@ -286,7 +342,7 @@ TransientPanelWindow {
         root.wheelScrolling = true;
 
         if (Motion.reducedMotion)
-            hand.contentX = root.scrollTarget;
+            root.scrollX = root.scrollTarget;
         else
             wheelPhysics.running = true;
         wheelIdle.restart();
@@ -301,9 +357,9 @@ TransientPanelWindow {
         const step = Math.min(0.05, Math.max(0.001, Number(dt) || 0));
         const response = wheelIdle.running
             ? root.wheelResponseTime : root.wheelSnapTime;
-        const next = Switcher.approachScroll(hand.contentX, root.scrollTarget,
+        const next = Switcher.approachScroll(root.scrollX, root.scrollTarget,
             step, response);
-        hand.contentX = next;
+        root.scrollX = next;
 
         if (Math.abs(root.scrollTarget - next) >= root.wheelSettleEpsilon)
             return;
@@ -311,7 +367,7 @@ TransientPanelWindow {
         // The hand has caught its target. While the wheel is still being
         // turned the next event restarts the loop; otherwise this is the final
         // landing and the frame loop can go back to sleep.
-        hand.contentX = root.scrollTarget;
+        root.scrollX = root.scrollTarget;
         if (wheelIdle.running)
             wheelPhysics.running = false;
         else
@@ -336,7 +392,7 @@ TransientPanelWindow {
         root.focusWallpaper(nearest);
         root.scrollTarget = root.contentXForIndex(nearest);
         if (Motion.reducedMotion) {
-            hand.contentX = root.scrollTarget;
+            root.scrollX = root.scrollTarget;
             root.stopWheelScroll();
             return;
         }
@@ -360,15 +416,15 @@ TransientPanelWindow {
             return;
 
         const destination = root.contentXForIndex(index);
-        if (Math.abs(destination - hand.contentX) < 0.5) {
+        if (Math.abs(destination - root.scrollX) < 0.5) {
             scrollAnimation.stop();
-            hand.contentX = destination;
+            root.scrollX = destination;
             return;
         }
 
-        const distance = Math.abs(destination - hand.contentX);
+        const distance = Math.abs(destination - root.scrollX);
         scrollAnimation.stop();
-        scrollAnimation.from = hand.contentX;
+        scrollAnimation.from = root.scrollX;
         scrollAnimation.to = destination;
         // Decelerate into the landing card. The expressive spring curve used
         // elsewhere overshoots, which reads as a wobble while the whole fan is
@@ -395,23 +451,23 @@ TransientPanelWindow {
         }
 
         scrollAnimation.stop();
-        hand.contentX = root.contentXForIndex(clamped);
+        root.scrollX = root.contentXForIndex(clamped);
+        root.syncHandWindow();
     }
 
     function syncFocusFromScroll(): void {
         if (root.wallpaperCount <= 0 || hand.width <= 0 || scrollAnimation.running)
             return;
 
-        // Only follow the scroll while the user is actually dragging, flicking
-        // or feeding the wheel. Programmatic recentring also moves contentX and
+        // Only follow the scroll while the user is actually dragging or
+        // feeding the wheel. Programmatic recentring also moves scrollX and
         // must not be mistaken for navigation, and once the wheel has stopped
         // the panel has already committed to a card: the final glide must not
         // drag focus back through the cards on the way there.
-        if (!hand.moving && !hand.flicking
-                && !(root.wheelScrolling && wheelIdle.running))
+        if (!handDrag.active && !(root.wheelScrolling && wheelIdle.running))
             return;
 
-        const index = Switcher.indexForContentX(hand.contentX, root.cardStride,
+        const index = Switcher.indexForContentX(root.scrollX, root.cardStride,
             hand.leftMargin, root.wallpaperCount);
         if (index < 0)
             return;
@@ -426,7 +482,7 @@ TransientPanelWindow {
 
         const start = root.dragStartIndex >= 0
             ? root.dragStartIndex : root.focusIndex;
-        const target = Switcher.resolveDropIndex(start, hand.contentX,
+        const target = Switcher.resolveDropIndex(start, root.scrollX,
             root.cardStride, hand.leftMargin, root.wallpaperCount);
         root.dragStartIndex = -1;
         if (target >= 0)
@@ -477,15 +533,36 @@ TransientPanelWindow {
         // into place. Only a centred card is applied, so browsing never
         // switches wallpaper by accident.
         const centered = !scrollAnimation.running
-            && !hand.moving
-            && !hand.flicking
-            && Math.abs(hand.contentX - root.contentXForIndex(index)) < 1;
+            && !handDrag.active
+            && Math.abs(root.scrollX - root.contentXForIndex(index)) < 1;
         if (centered) {
             root.applyIndex(index);
             return;
         }
 
         root.centerOnIndex(index, true);
+    }
+
+    // ListView's content offset is only a window onto the model: it decides
+    // which delegates exist. Mirror the hand's own position into it so the
+    // focused card always has a live delegate, but never read it back for
+    // geometry. FolderListModel resets can shift ListView's internal originX;
+    // that no longer matters because the fan is laid out from scrollX.
+    function syncHandWindow(): void {
+        const target = root.scrollX + hand.originX;
+        if (Math.abs(hand.contentX - target) > 0.01)
+            hand.contentX = target;
+    }
+
+    // FolderListModel resets the whole list when a file is added or removed,
+    // and the ListView finishes that layout on a later frame. Recentring
+    // immediately and once more after the layout tick keeps the hand from
+    // being left at a stale offset.
+    function scheduleSyncCurrentWallpaper(): void {
+        if (!root.open)
+            return;
+        Qt.callLater(() => root.syncCurrentWallpaper());
+        syncSettleTimer.restart();
     }
 
     function syncCurrentWallpaper(): void {
@@ -509,6 +586,8 @@ TransientPanelWindow {
     onOpenChanged: {
         if (!root.open) {
             root.stopWheelScroll();
+            if (deleteDialog.opened)
+                deleteDialog.close();
             return;
         }
 
@@ -518,15 +597,29 @@ TransientPanelWindow {
         WallpaperService.expeditePendingWork();
 
         root.stopWheelScroll();
-        const selected = root.selectedIndex >= 0
-            ? Math.max(0, Math.min(root.wallpaperCount - 1, root.selectedIndex)) : 0;
-        root.focusWallpaper(selected);
-        if (root.wallpaperCount <= 0)
+
+        // Anchor the opening focus to the applied wallpaper by URL. The
+        // folder model can still be re-sorting when the panel reopens (right
+        // after a delete), and resolving an index at that moment would lock
+        // the hand onto the wrong card. Keeping the URL lets the model-ready
+        // sync find the real card once the list settles.
+        root.focusedFile = String(WallpaperService.selectedFile);
+        if (root.wallpaperCount <= 0) {
             root.focusedFile = "";
+            root.focusIndex = 0;
+            root.targetIndex = 0;
+        } else if (root.wallpaperModel.status === FolderListModel.Ready) {
+            root.syncCurrentWallpaper();
+        } else {
+            root.focusIndex = 0;
+            root.targetIndex = 0;
+        }
 
         Qt.callLater(() => {
             switcher.forceActiveFocus(Qt.PopupFocusReason);
-            root.centerOnIndex(root.focusIndex, false);
+            if (root.wallpaperCount > 0
+                    && root.wallpaperModel.status === FolderListModel.Ready)
+                root.syncCurrentWallpaper();
         });
     }
 
@@ -535,23 +628,24 @@ TransientPanelWindow {
             Qt.callLater(() => root.centerOnIndex(root.focusIndex, false));
     }
 
-    onWallpaperCountChanged: {
-        if (root.open)
-            Qt.callLater(() => root.syncCurrentWallpaper());
+    onScrollXChanged: {
+        root.syncHandWindow();
+        root.syncFocusFromScroll();
     }
+
+    onWallpaperCountChanged: root.scheduleSyncCurrentWallpaper()
 
     Connections {
         target: root.wallpaperModel
 
         function onFolderChanged(): void {
             root.failedWallpapers = ({});
-            if (root.open)
-                Qt.callLater(() => root.syncCurrentWallpaper());
+            root.scheduleSyncCurrentWallpaper();
         }
 
         function onStatusChanged(): void {
-            if (root.wallpaperModel.status === FolderListModel.Ready && root.open)
-                Qt.callLater(() => root.syncCurrentWallpaper());
+            if (root.wallpaperModel.status === FolderListModel.Ready)
+                root.scheduleSyncCurrentWallpaper();
         }
     }
 
@@ -598,6 +692,17 @@ TransientPanelWindow {
         interval: root.wheelIdleDelay
         repeat: false
         onTriggered: root.finishWheel()
+    }
+
+    Timer {
+        id: syncSettleTimer
+
+        interval: 16
+        repeat: false
+        onTriggered: {
+            if (root.open)
+                root.syncCurrentWallpaper();
+        }
     }
 
     FocusScope {
@@ -670,6 +775,10 @@ TransientPanelWindow {
                 root.jumpTo(root.wallpaperCount - 1);
                 event.accepted = true;
                 break;
+            case Qt.Key_Delete:
+                root.requestDeleteFocused();
+                event.accepted = true;
+                break;
             case Qt.Key_Escape:
                 root.closeSwitcher();
                 event.accepted = true;
@@ -738,27 +847,54 @@ TransientPanelWindow {
                 // stepping a pixel at a time.
                 pixelAligned: false
                 reuseItems: true
-                interactive: true
+                // Dragging is owned by the panel's DragHandler below, so the
+                // view never moves itself: it only recycles delegates for the
+                // window the hand asks for.
+                interactive: false
                 keyNavigationEnabled: false
                 focus: false
 
-                onMovementStarted: {
-                    // A key press or wheel spin may still be moving the hand;
-                    // let the pointer take over immediately instead of two
-                    // sources writing contentX at the same time.
-                    root.stopWheelScroll();
-                    scrollAnimation.stop();
-                    root.dragStartIndex = Switcher.indexForContentX(hand.contentX,
-                        root.cardStride, hand.leftMargin, root.wallpaperCount);
+                // originX can shift when FolderListModel resets. It must not
+                // reach the fan, but the delegate window still has to line up
+                // with the hand after the shift.
+                onOriginXChanged: Qt.callLater(() => root.syncHandWindow())
+
+                DragHandler {
+                    id: handDrag
+
+                    target: null
+                    acceptedButtons: Qt.LeftButton
+                    dragThreshold: 4
+                    xAxis.enabled: true
+                    yAxis.enabled: false
+
+                    onActiveChanged: {
+                        if (active) {
+                            root.stopWheelScroll();
+                            scrollAnimation.stop();
+                            root.dragStartScroll = root.scrollX;
+                            root.dragStartIndex = Switcher.indexForContentX(
+                                root.scrollX, root.cardStride, hand.leftMargin,
+                                root.wallpaperCount);
+                            return;
+                        }
+                        root.settle();
+                    }
+                    onTranslationChanged: {
+                        if (!active)
+                            return;
+                        const low = root.contentXForIndex(0);
+                        const high = root.contentXForIndex(root.wallpaperCount - 1);
+                        root.scrollX = Math.max(low, Math.min(high,
+                            root.dragStartScroll - translation.x));
+                    }
                 }
-                onMovementEnded: root.settle()
-                onContentXChanged: root.syncFocusFromScroll()
 
                 NumberAnimation {
                     id: scrollAnimation
 
-                    target: hand
-                    property: "contentX"
+                    target: root
+                    property: "scrollX"
                     easing.type: Easing.OutCubic
                 }
 
@@ -776,7 +912,7 @@ TransientPanelWindow {
                     // while the hand rolls, which lets every card transform be a
                     // pure function of the scroll position.
                     readonly property real slots: delegateRoot.index
-                        - (hand.contentX + hand.leftMargin) / root.cardStride
+                        - (root.scrollX + hand.leftMargin) / root.cardStride
                     readonly property real distance: Math.abs(delegateRoot.slots)
                     readonly property real angle: delegateRoot.slots * root.fanStep
                         * Math.PI / 180
@@ -914,6 +1050,17 @@ TransientPanelWindow {
                             && WallpaperService.knownSources.length > 0
                         onClicked: WallpaperService.rebuildCache()
                     }
+
+                    M3IconButton {
+                        buttonSize: 24
+                        iconSize: 14
+                        iconName: "delete"
+                        accessibleLabel: qsTr("Delete wallpaper")
+                        contentColor: Theme.scheme.error
+                        focusPolicy: Qt.NoFocus
+                        enabled: root.wallpaperCount > 0
+                        onClicked: root.requestDeleteFocused()
+                    }
                 }
 
                 M3Text {
@@ -930,12 +1077,29 @@ TransientPanelWindow {
 
                 M3Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: qsTr("← →  browse     ·     Enter  apply     ·     Esc  close")
+                    text: qsTr("← →  browse     ·     Enter  apply     ·     Del  remove     ·     Esc  close")
                     color: Theme.scheme.onSurface
                     opacity: 0.68
                     font.pixelSize: 12
                     font.letterSpacing: 0.15
                 }
+            }
+        }
+
+        M3Dialog {
+            id: deleteDialog
+
+            title: qsTr("Delete wallpaper?")
+            message: qsTr("\"%1\" will be permanently deleted from disk.").arg(root.deleteTargetName)
+            confirmText: qsTr("Delete")
+            cancelText: qsTr("Cancel")
+            destructive: true
+            onConfirmed: root.confirmDeleteFocused()
+            onClosed: {
+                root.deleteTargetUrl = "";
+                root.deleteTargetName = "";
+                if (root.open)
+                    Qt.callLater(() => switcher.forceActiveFocus(Qt.PopupFocusReason));
             }
         }
     }

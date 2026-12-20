@@ -96,6 +96,18 @@ function resolveFocusIndex(model, focusedFile, selectedIndex) {
     return Math.max(0, Math.min(total - 1, target));
 }
 
+// Index in the current model of the card to focus after deleting the card at
+// index. The next card takes its place; deleting the last card falls back to
+// the previous card. Deleting the only card leaves no card to focus.
+function replacementIndexAfterDelete(index, count) {
+    const total = normalizeCount(count);
+    if (total <= 1)
+        return -1;
+
+    const removed = clampIndex(index, total);
+    return removed < total - 1 ? removed + 1 : removed - 1;
+}
+
 function stepIndex(index, delta, count) {
     const total = normalizeCount(count);
     if (total === 0)

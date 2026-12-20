@@ -125,6 +125,28 @@ TestCase {
         compare(Switcher.resolveFocusIndex(model, "c", 0), 2);
     }
 
+    // --- Deleting -----------------------------------------------------------
+
+    function test_replacement_after_delete_prefers_the_next_card() {
+        compare(Switcher.replacementIndexAfterDelete(2, 5), 3);
+        compare(Switcher.replacementIndexAfterDelete(0, 5), 1);
+    }
+
+    function test_replacement_after_delete_last_card_uses_the_previous_card() {
+        compare(Switcher.replacementIndexAfterDelete(4, 5), 3);
+    }
+
+    function test_replacement_after_delete_without_remaining_cards_is_invalid() {
+        compare(Switcher.replacementIndexAfterDelete(0, 1), -1);
+        compare(Switcher.replacementIndexAfterDelete(0, 0), -1);
+    }
+
+    function test_replacement_after_delete_clamps_invalid_rank() {
+        compare(Switcher.replacementIndexAfterDelete(99, 5), 3);
+        compare(Switcher.replacementIndexAfterDelete(-4, 5), 1);
+        compare(Switcher.replacementIndexAfterDelete(NaN, 5), 1);
+    }
+
     // --- Keyboard stepping --------------------------------------------------
 
     function test_step_moves_one_card_and_clamps_at_the_edges() {

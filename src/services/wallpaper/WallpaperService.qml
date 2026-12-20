@@ -4,6 +4,7 @@ import QtQuick
 import QtCore
 import Qt.labs.folderlistmodel
 import Quickshell
+import Ateria.Files
 import Ateria.Wallpaper
 import qs.src.core.settings
 import qs.src.services.power
@@ -62,6 +63,7 @@ QtObject {
     }
 
     property bool initialized: false
+    property string lastError: ""
 
     readonly property alias wallpapers: model
     readonly property url defaultFile: model.count > 0 ? model.get(0, "fileUrl") : root.bundledSource
@@ -192,6 +194,68 @@ QtObject {
 
     function setSelectedFile(value): bool {
         return root.select(value);
+    }
+
+    // Delete the wallpaper file from disk. When the applied wallpaper is the
+    // one being deleted, switch the selection to the neighbouring card before
+    // it disappears from the model so the desktop never points at a missing
+    // file. FolderListModel watches the folder and removes the card itself.
+    function deleteWallpaper(value): bool {
+        const source = String(value ?? "");
+        if (source.length === 0 || !WallpaperManager.isLocalFile(source)) {
+            root.lastError = qsTr("This wallpaper is not a local file.");
+            return false;
+        }
+
+        const path = WallpaperManager.localPath(source);
+        if (path.length === 0) {
+            root.lastError = qsTr("This wallpaper has no file path.");
+            return false;
+        }
+
+        const selected = String(root.selectedFile);
+        const selectedPath = selected.length > 0
+            ? WallpaperManager.localPath(selected) : "";
+        const wasSelected = selected === source
+            || (selectedPath.length > 0 && selectedPath === path);
+
+        let replacement = "";
+        if (wasSelected) {
+            let index = -1;
+            for (let candidate = 0; candidate < model.count; ++candidate) {
+                const candidateUrl = String(model.get(candidate, "fileUrl"));
+                if (candidateUrl === source
+                        || WallpaperManager.localPath(candidateUrl) === path) {
+                    index = candidate;
+                    break;
+                }
+            }
+            let nextIndex = -1;
+            if (index >= 0) {
+                if (model.count > 1)
+                    nextIndex = index < model.count - 1 ? index + 1 : index - 1;
+            } else if (model.count > 0) {
+                nextIndex = 0;
+            }
+            if (nextIndex >= 0 && nextIndex < model.count)
+                replacement = String(model.get(nextIndex, "fileUrl"));
+        }
+
+        if (!Files.removeFile(path)) {
+            root.lastError = Files.lastError.length > 0
+                ? Files.lastError : qsTr("Could not delete the wallpaper.");
+            return false;
+        }
+
+        root.lastError = "";
+        if (wasSelected) {
+            if (replacement.length > 0)
+                root.setSelectedFile(replacement);
+            else
+                root.clearSelection();
+        }
+        root.scheduleVideoReconcile();
+        return true;
     }
 
     function statusText(source): string {
