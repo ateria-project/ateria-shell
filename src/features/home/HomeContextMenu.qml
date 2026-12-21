@@ -92,7 +92,6 @@ Item {
     }
 
     anchors.fill: parent
-    z: 500
 
     // Clicking anywhere outside the menu dismisses it. The catcher sits under
     // the menu surface, so clicks on entries never reach it.

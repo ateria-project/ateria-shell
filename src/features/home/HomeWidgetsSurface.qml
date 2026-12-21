@@ -420,6 +420,14 @@ PanelWindow {
 
     // --- Surface ------------------------------------------------------------
 
+    // Stacking scale shared by the widgets and the overlays. Widget hosts
+    // stack by layout order, the edited card is lifted above the rest, and
+    // the menus and sheets stay above the edited card. Keeping the whole
+    // scale here means an overlay can never drift behind a widget again.
+    readonly property int selectedWidgetZ: 10000
+    readonly property int draggedWidgetZ: 20000
+    readonly property int overlayZ: 30000
+
     color: "transparent"
     surfaceFormat.opaque: false
     WlrLayershell.layer: WlrLayer.Bottom
@@ -606,6 +614,7 @@ PanelWindow {
             id: homeMenu
 
             anchors.fill: parent
+            z: root.overlayZ
             onClosed: {
                 if (root.editing)
                     content.forceActiveFocus();
@@ -616,6 +625,7 @@ PanelWindow {
             id: widgetSettings
 
             anchors.fill: parent
+            z: root.overlayZ
             onClosed: {
                 if (root.editing)
                     content.forceActiveFocus();
@@ -626,6 +636,7 @@ PanelWindow {
             id: picker
 
             anchors.fill: parent
+            z: root.overlayZ
             onWidgetChosen: type => root.addWidget(type)
             onDismissed: {
                 picker.close();

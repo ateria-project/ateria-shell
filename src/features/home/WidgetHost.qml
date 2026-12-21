@@ -61,8 +61,11 @@ Item {
     width: host.resizing ? host.resizeW : host.targetRect.width
     height: host.resizing ? host.resizeH : host.targetRect.height
     // Layout order is the stacking order; editing lifts a card so its chrome
-    // stays reachable above anything it overlaps.
-    z: host.stack + (host.dragging || host.resizing ? 20000 : (host.selected ? 10000 : 0))
+    // stays reachable above anything it overlaps. The lift amounts live on the
+    // home surface, which keeps its menus and sheets above every card.
+    z: host.stack + (host.dragging || host.resizing
+        ? host.home.draggedWidgetZ
+        : (host.selected ? host.home.selectedWidgetZ : 0))
     scale: host.dragging ? 1.03 : 1
 
     Behavior on x {
