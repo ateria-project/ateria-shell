@@ -374,6 +374,10 @@ Singleton {
             root.remember(notification);
         }
 
+        function onShellNotificationsChanged() {
+            root.scheduleReconcile();
+        }
+
         function onDismissalBatchActiveChanged() {
             if (!NotificationService.dismissalBatchActive)
                 root.scheduleReconcile();

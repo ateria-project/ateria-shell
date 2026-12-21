@@ -2,12 +2,11 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import Quickshell.Services.Notifications
 import qs.src.core.settings
 
 // Notification server and tracked history. Popups and the panel read the same
-// tracked model; there is no second copy of notification state.
+// notification list, which holds server-received and shell-originated entries.
 Singleton {
     id: root
 
@@ -15,7 +14,7 @@ Singleton {
     readonly property var notificationModel: server.trackedNotifications
     readonly property var notifications: root.dismissalBatchActive
         ? root.dismissalBatchSnapshot
-        : server.trackedNotifications.values
+        : server.trackedNotifications.values.concat(root.shellNotifications)
     readonly property var nonTransientNotifications: root.notifications.filter(notification => {
         return notification && !notification.transient;
     })
@@ -27,9 +26,9 @@ Singleton {
 
     property bool dismissalBatchActive: false
     property var dismissalBatchSnapshot: []
-    property string lastError: ""
-    property var _queue: []
-    property bool _sending: false
+    // Notifications created by the shell itself, newest last.
+    property var shellNotifications: []
+    property int _nextShellNotificationId: -1
 
     signal notificationReceived(var notification)
 
@@ -46,35 +45,42 @@ Singleton {
         return root.setDoNotDisturb(!root.doNotDisturb);
     }
 
-    // Shell-originated notification. `notify-send` goes through the same
-    // server, so it lands in the tracked history and appears as a toast.
+    // Shell-originated notification. It is created in-process and merged into
+    // the notification list, so it appears as a toast and in history without
+    // spawning notify-send or round-tripping through D-Bus.
     function notify(summary, body, iconName): bool {
         const text = String(summary ?? "").trim();
         if (text.length === 0 || root.doNotDisturb)
             return false;
 
-        root._queue = root._queue.concat([{
+        const notification = shellNotificationComponent.createObject(root, {
+            id: root._nextShellNotificationId,
             summary: text,
             body: String(body ?? ""),
-            icon: String(iconName ?? "")
-        }]);
-        root.sendNext();
+            appIcon: String(iconName ?? ""),
+            owner: root
+        });
+        if (notification === null)
+            return false;
+        root._nextShellNotificationId -= 1;
+        root.shellNotifications = root.shellNotifications.concat([notification]);
+        root.notificationReceived(notification);
         return true;
     }
 
-    function sendNext(): void {
-        if (root._sending || root._queue.length === 0)
-            return;
+    function isShellNotification(notification): bool {
+        return notification !== null && notification !== undefined
+            && root.shellNotifications.indexOf(notification) >= 0;
+    }
 
-        const next = root._queue[0];
-        root._queue = root._queue.slice(1);
-        root._sending = true;
-
-        const args = ["--app-name=Ateria", "--urgency=normal"];
-        if (next.icon.length > 0)
-            args.push("--icon=" + next.icon);
-        args.push("--", next.summary, next.body);
-        notifyProcess.exec(args);
+    function removeShellNotification(notification): bool {
+        const index = root.shellNotifications.indexOf(notification);
+        if (index < 0)
+            return false;
+        const next = root.shellNotifications.slice();
+        next.splice(index, 1);
+        root.shellNotifications = next;
+        return true;
     }
 
     function isValidNotification(notification): bool {
@@ -82,7 +88,11 @@ Singleton {
     }
 
     function expire(notification): bool {
-        if (!root.isValid(notification) || typeof notification.expire !== "function")
+        if (!root.isValid(notification))
+            return false;
+        if (root.isShellNotification(notification))
+            return root.removeShellNotification(notification);
+        if (typeof notification.expire !== "function")
             return false;
         notification.expire();
         return true;
@@ -103,7 +113,7 @@ Singleton {
 
         // Keep the model stable while the visible cards run their exit
         // animations. The panel reconciles after the batch ends.
-        root.dismissalBatchSnapshot = server.trackedNotifications.values.filter(notification => {
+        root.dismissalBatchSnapshot = root.notifications.filter(notification => {
             return !dismissedIds[String(notification.id)];
         });
         root.dismissalBatchActive = true;
@@ -126,6 +136,8 @@ Singleton {
     function dismiss(notification): bool {
         if (!root.isValid(notification))
             return false;
+        if (root.isShellNotification(notification))
+            return root.removeShellNotification(notification);
         notification.dismiss();
         return true;
     }
@@ -141,19 +153,10 @@ Singleton {
         return true;
     }
 
-    property Process notifyProcess: Process {
-        stderr: StdioCollector {
-            id: notifyError
-            waitForEnd: true
-        }
-        onExited: (exitCode, exitStatus) => {
-            root._sending = false;
-            if (exitCode !== 0) {
-                root.lastError = String(notifyError.text || "").trim()
-                    || "Could not send the notification";
-            }
-            root.sendNext();
-        }
+    Component {
+        id: shellNotificationComponent
+
+        ShellNotification {}
     }
 
     NotificationServer {

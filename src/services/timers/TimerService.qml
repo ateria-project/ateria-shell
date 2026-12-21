@@ -5,6 +5,7 @@ import QtCore
 import Quickshell
 import Quickshell.Io
 import Ateria.Files
+import qs.src.services.notifications
 
 // Pomodoro, stopwatch and countdown state for the timers widget. Running
 // timers are anchored to wall-clock timestamps and persisted, so restarting
@@ -125,7 +126,7 @@ QtObject {
     // --- Pomodoro -----------------------------------------------------------
 
     function notify(title, message): void {
-        Quickshell.execDetached(["notify-send", String(title), String(message), "-a", "Ateria"]);
+        NotificationService.notify(String(title), String(message));
     }
 
     function refreshPomodoro(): void {

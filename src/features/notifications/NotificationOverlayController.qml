@@ -193,6 +193,11 @@ Singleton {
                 root.hide();
         }
 
+        function onShellNotificationsChanged() {
+            if (!NotificationService.dismissalBatchActive)
+                reconcileTimer.restart();
+        }
+
         function onDismissalBatchActiveChanged() {
             if (!NotificationService.dismissalBatchActive)
                 reconcileTimer.restart();
