@@ -34,7 +34,7 @@ Interactively install Ateria on this machine.
 
 options:
   -y, --yes           accept every default without asking
-      --dry-run       show what would be done and change nothing
+      --dry-run       show the default plan without asking or changing anything
       --distro NAME   override detection (arch, fedora, debian, opensuse)
       --no-start      do not offer to start Ateria when done
       --no-color      disable colored output
@@ -64,6 +64,18 @@ while [ "$#" -gt 0 ]; do
     esac
     shift
 done
+
+# A dry run is useful in scripts and CI too: show the same plan the user gets
+# by pressing Enter at each prompt, without waiting for input.
+if [ "$dry_run" = 1 ]; then
+    assume_yes=1
+fi
+
+if [ "$assume_yes" = 0 ] && [ ! -t 0 ]; then
+    printf 'install.sh: interactive input is unavailable.\n' >&2
+    printf 'Run ./install.sh --yes to accept the defaults, or ./install.sh --dry-run to preview them.\n' >&2
+    exit 2
+fi
 
 if [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ]; then
     printf 'install.sh: run this as your user, not with sudo.\n' >&2
@@ -95,16 +107,16 @@ else
     reset= bold= dim= accent= green= yellow= red=
 fi
 
-rule=
-_count=0
-while [ "$_count" -lt 62 ]; do
-    rule=$rule─
-    _count=$((_count + 1))
-done
+rule='------------------------------------------------------------'
 
 section() {
-    printf '\n  %s◆ %s%s\n' "$accent$bold" "$1" "$reset"
+    printf '\n  %s%s%s\n' "$accent$bold" "$1" "$reset"
     printf '  %s%s%s\n' "$dim" "$rule" "$reset"
+}
+
+stage() { # number, title, description
+    printf '\n  %sSTEP %s / 5%s  %s%s%s\n' "$accent$bold" "$1" "$reset" "$bold" "$2" "$reset"
+    printf '  %s%s%s\n' "$dim" "$3" "$reset"
 }
 
 note() {
@@ -132,8 +144,9 @@ die() {
 }
 
 banner() {
-    printf '\n  %s%sATERIA%s %s· desktop shell installer%s\n' \
-        "$bold" "$accent" "$reset" "$dim" "$reset"
+    printf '\n  %s%sATERIA%s\n' "$bold$accent" "$reset"
+    printf '  %sSETUP WIZARD%s\n' "$bold" "$reset"
+    printf '  %sInstall, configure, and launch your desktop shell.%s\n' "$dim" "$reset"
     printf '  %s%s%s\n' "$dim" "$rule" "$reset"
 }
 
@@ -342,6 +355,7 @@ install_group() { # group, label
     if [ -z "$packages" ]; then
         return 0
     fi
+    printf '\n'
     note "$2"
 
     if [ "$distro" = arch ] && [ "$dry_run" = 0 ] \
@@ -397,14 +411,21 @@ ask_yes_no() { # question, default (y|n)
     else
         default_label='y/N'
     fi
-    printf '  %s?%s %s %s[%s]%s ' "$accent" "$reset" "$1" "$dim" "$default_label" "$reset"
-    answer=
-    read -r answer || answer=
-    case $answer in
-        "") [ "$2" = y ] ;;
-        [Yy]*) return 0 ;;
-        *) return 1 ;;
-    esac
+    while :; do
+        printf '\n  %s?%s %s %s[%s]%s ' "$accent" "$reset" "$1" "$dim" "$default_label" "$reset"
+        answer=
+        if ! IFS= read -r answer; then
+            printf '\n'
+            warn 'input closed; using the displayed default'
+            [ "$2" = y ] && return 0 || return 1
+        fi
+        case $answer in
+            "") [ "$2" = y ] && return 0 || return 1 ;;
+            [Yy]*) return 0 ;;
+            [Nn]*) return 1 ;;
+            *) printf '  Please enter y or n.\n' ;;
+        esac
+    done
 }
 
 is_word_selected() { # list, word
@@ -457,29 +478,35 @@ multi_select() { # title, items, selected, label command
         for _item in $_items; do
             _index=$((_index + 1))
             if is_word_selected "$_selected" "$_item"; then
-                _mark='[x]'
+                _mark="$green[✓]$reset"
             else
-                _mark='[ ]'
+                _mark="$dim[ ]$reset"
             fi
             _suffix=
             if [ -n "$_label_command" ]; then
                 _suffix=$("$_label_command" "$_item")
             fi
-            printf '    %s%s%s %s%d)%s %s' \
-                "$green" "$_mark" "$reset" "$dim" "$_index" "$reset" "$_item"
+            printf '    %s %s%02d%s  %-14s' \
+                "$_mark" "$dim" "$_index" "$reset" "$_item"
             if [ -n "$_suffix" ]; then
                 printf ' %s' "$_suffix"
             fi
             printf '\n'
         done
-        printf '  %sToggle numbers, "all", "none", or press Enter to continue:%s ' "$dim" "$reset"
+        printf '\n'
+        printf '  %sEnter numbers to toggle (for example: 1 3), all, none, or Enter to continue:%s ' "$dim" "$reset"
         _answer=
-        read -r _answer || _answer=
+        if ! IFS= read -r _answer; then
+            printf '\n'
+            warn 'input closed; keeping the selections shown'
+            break
+        fi
         case $_answer in
             "") break ;;
             all) _selected=$_items ;;
             none) _selected= ;;
             *)
+                _valid=0
                 for _token in $_answer; do
                     case $_token in
                         *[!0-9]*) continue ;;
@@ -487,8 +514,12 @@ multi_select() { # title, items, selected, label command
                     _name=$(item_at "$_items" "$_token")
                     if [ -n "$_name" ]; then
                         _selected=$(toggle_word "$_selected" "$_name")
+                        _valid=$((_valid + 1))
                     fi
                 done
+                if [ "$_valid" -eq 0 ]; then
+                    printf '  Enter a listed number, all, none, or press Enter to continue.\n'
+                fi
                 ;;
         esac
     done
@@ -535,6 +566,7 @@ group_label() { # optional group
 optional_groups='brightness recording visualizer fonts'
 
 banner
+printf '\n  %sSystem%s\n' "$bold" "$reset"
 if [ -n "$distro_override" ]; then
     printf '\n  %sDistro%s   %s (override, using %s tables)\n' \
         "$bold" "$reset" "$distro_override" "$distro_family"
@@ -543,8 +575,9 @@ else
 fi
 printf '  %sSource%s   %s\n' "$bold" "$reset" "$repo"
 if [ "$dry_run" = 1 ]; then
-    printf '  %sMode%s     %s\n' "$bold" "$reset" 'dry run, nothing will change'
+    printf '  %sMode%s     %s\n' "$bold" "$reset" 'preview only; no changes will be made'
 fi
+printf '\n  %sThe wizard has five short steps. You can review everything before it runs.%s\n' "$dim" "$reset"
 
 if [ "$distro" = unknown ]; then
     warn "could not detect your distribution"
@@ -556,6 +589,7 @@ fi
 # ---------------------------------------------------------------------------
 
 install_core=0
+stage 1 'Runtime packages' 'Install the libraries and services Ateria needs to run.'
 if [ "$distro" != unknown ]; then
     if ask_yes_no "Install the packages Ateria needs to run?" y; then
         install_core=1
@@ -563,20 +597,24 @@ if [ "$distro" != unknown ]; then
 fi
 
 optional_selected=
+stage 2 'Optional features' 'Choose extra helpers. Use numbers to toggle, or all / none.'
 if [ "$distro" != unknown ]; then
     multi_select 'Optional components' "$optional_groups" "$optional_groups" group_hint
     optional_selected=$MULTI_SELECTION
 fi
 if is_word_selected "$optional_selected" fonts && [ "$distro" != arch ]; then
+    printf '\n'
     note "Material Symbols may not be packaged for your distribution; see docs/INSTALL.md"
 fi
 
 apps_selected=
-multi_select 'Application presets to install (Ateria configuration for these apps)' \
+stage 3 'App presets' 'Install Ateria configuration presets for apps on this machine.'
+multi_select 'Application presets' \
     "$app_names" "$app_names" app_label
 apps_selected=$MULTI_SELECTION
 
 link_config=0
+stage 4 'System integration' 'Choose where Ateria is linked and which lock screen to install.'
 if ask_yes_no "Link this checkout as Quickshell's default configuration?" y; then
     link_config=1
 fi
@@ -596,15 +634,23 @@ if ask_yes_no "Install an alternative lock screen as a fallback?" y; then
         printf '    2) swaylock\n'
         printf '    3) gtklock\n'
         printf '    4) none\n'
-        printf '  %s?%s Choice %s[1]%s ' "$accent" "$reset" "$dim" "$reset"
-        answer=
-        read -r answer || answer=
-        case $answer in
-            2) alt_lockscreen=swaylock ;;
-            3) alt_lockscreen=gtklock ;;
-            4) alt_lockscreen=none ;;
-            *) alt_lockscreen=hyprlock ;;
-        esac
+        printf '\n'
+        while :; do
+            printf '  %s?%s Choice %s[1]%s ' "$accent" "$reset" "$dim" "$reset"
+            answer=
+            if ! IFS= read -r answer; then
+                printf '\n'
+                answer=1
+                warn 'input closed; using the default choice'
+            fi
+            case $answer in
+                ""|1) alt_lockscreen=hyprlock; break ;;
+                2) alt_lockscreen=swaylock; break ;;
+                3) alt_lockscreen=gtklock; break ;;
+                4) alt_lockscreen=none; break ;;
+                *) printf '  Choose 1, 2, 3, or 4.\n' ;;
+            esac
+        done
     fi
 fi
 
@@ -614,6 +660,7 @@ if [ "$start_override" = no ]; then
     :
 elif command -v quickshell >/dev/null 2>&1 \
     && quickshell list 2>/dev/null | grep -Fq "Config path: $default_config/shell.qml"; then
+    printf '\n'
     note "Ateria is already running; restart it yourself to pick up changes"
 elif ask_yes_no "Start Ateria when the installation finishes?" y; then
     start_shell=1
@@ -624,9 +671,11 @@ fi
 # ---------------------------------------------------------------------------
 
 plan=
+plan_count=0
 add_plan() {
+    plan_count=$((plan_count + 1))
     plan="$plan
-  $accent•$reset $1"
+  $accent$plan_count.$reset $1"
 }
 
 [ "$install_core" = 1 ] && add_plan "install the core packages with $package_manager"
@@ -640,9 +689,10 @@ done
     && add_plan "install $alt_lockscreen as a fallback lock screen"
 [ "$start_shell" = 1 ] && add_plan "start Ateria"
 
-section 'Plan'
+stage 5 'Review and install' 'Nothing runs until you confirm this plan.'
+section 'Your install plan'
 if [ -z "$plan" ]; then
-    printf '  nothing selected\n'
+    printf '  No optional actions selected. Native modules will still be built.\n'
 else
     printf '%s\n' "$plan"
 fi

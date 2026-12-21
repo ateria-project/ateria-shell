@@ -10,7 +10,7 @@ From the repository root, run the interactive installer:
 ./install.sh
 ```
 
-It detects your distribution, installs the packages you select, builds the native modules, installs the application presets and lock screen support, links the checkout as Quickshell's default configuration and can start the shell. Press Enter at every prompt to accept the defaults. Use `./install.sh --dry-run` to see what it would do, or `--yes` to accept all defaults without prompts.
+The setup wizard has five steps: runtime packages, optional features, app presets, system integration, and a final review. It detects your distribution, builds the native modules, links the checkout as Quickshell's default configuration and can start the shell. Press Enter at a prompt to accept its displayed default. In the feature and preset menus, enter item numbers to toggle them, `all` or `none` to set the whole list, then press Enter to continue. Use `./install.sh --dry-run` to preview the default plan without prompts or changes, or `./install.sh --yes` to install with the defaults without prompts. Interactive mode requires a terminal.
 
 The manual steps below do the same thing one at a time.
 
