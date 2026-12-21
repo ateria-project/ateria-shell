@@ -55,11 +55,12 @@ check() {
     fi
 }
 
-# A fresh heartbeat must not trigger a takeover.
+# A fresh heartbeat must not trigger a takeover. The guardian compares
+# CLOCK_MONOTONIC milliseconds, and /proc/uptime is the same clock on Linux.
 sleep 30 &
 fake_pid=$!
 write_state "$fake_pid" 1
-python3 -c 'import time; print(int(time.monotonic() * 1000))' > "$heartbeat"
+awk '{ printf "%.0f\n", $1 * 1000 }' /proc/uptime > "$heartbeat"
 timeout 3 "$helper" --pid "$fake_pid" --token test-token --timeout 3000 \
     --locker "$tmp/locker" >/dev/null 2>&1 || code=$?
 check "fresh heartbeat keeps the guardian waiting" "${code:-0}" 124

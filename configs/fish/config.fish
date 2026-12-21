@@ -8,7 +8,7 @@ if status is-interactive
     # Apply the saved terminal palette when a new Foot terminal starts.
     set --local ateria_foot_colors "$ateria_fish_dir/../foot/ateria/apply-colors"
     if test "$TERM" = foot; and test -r "$ateria_foot_colors"
-        command python3 "$ateria_foot_colors" --stdout
+        command sh "$ateria_foot_colors" --stdout
     end
 
     # Refresh wallpaper colors before every prompt. User color overrides are

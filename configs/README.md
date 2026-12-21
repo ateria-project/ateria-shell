@@ -6,8 +6,8 @@ The configuration manager installs only the components you select. It also check
 
 ## Requirements
 
-- Python 3.11 or newer.
-- No third-party Python packages.
+- A POSIX shell and the standard coreutils (present on every supported distribution).
+- No extra runtime or third-party packages.
 - The target application, unless you use `--force`.
 
 Run the commands from the Ateria project root.

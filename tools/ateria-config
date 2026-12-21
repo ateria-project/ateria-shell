@@ -1,664 +1,1564 @@
-#!/usr/bin/env python3
-"""Install and update Ateria's optional application configuration presets."""
+#!/bin/sh
+# Install and update Ateria's optional application configuration presets.
+#
+# The manifest is TOML, the state and backup files are JSON. Both are read with
+# small embedded awk programs; everything else is plain POSIX shell and
+# coreutils so no Python or other runtime is required.
+set -eu
 
-from __future__ import annotations
+PROGRAM=ateria-config
+STATE_SCHEMA=1
+tab=$(printf '\t')
 
-import argparse
-import hashlib
-import json
-import os
-import shutil
-import subprocess
-import sys
-import tempfile
-import tomllib
-from dataclasses import dataclass
-from datetime import datetime, timezone
-from pathlib import Path
-from typing import Any
+fail() {
+    printf '%s: %s\n' "$PROGRAM" "$*" >&2
+    exit 1
+}
 
+warn() {
+    printf '%s: %s\n' "$PROGRAM" "$*" >&2
+}
 
-STATE_SCHEMA = 1
+# Replace every occurrence of $2 in $1 with $3.
+replace_all() {
+    _replace_rest=$1
+    _replace_result=
+    while :; do
+        case $_replace_rest in
+            *"$2"*) _replace_result=$_replace_result${_replace_rest%%"$2"*}$3; _replace_rest=${_replace_rest#*"$2"} ;;
+            *) break ;;
+        esac
+    done
+    printf '%s' "$_replace_result$_replace_rest"
+}
 
+# Expand the manifest's path tokens. $1 is the text, $2 the config home to use
+# (validation renders into a staged copy).
+expand_tokens() {
+    expanded=$(replace_all "$1" '{config_home}' "$2"; printf x)
+    expanded=${expanded%x}
+    expanded=$(replace_all "$expanded" '{state_home}' "$state_home"; printf x)
+    expanded=${expanded%x}
+    case $expanded in
+        *'{'*'}'*) fail "unknown path token in manifest: $1" ;;
+    esac
+    printf '%s' "$expanded"
+}
 
-class ConfigError(RuntimeError):
-    pass
+# Resolve an XDG base directory: expand ~, then resolve links.
+xdg_path() {
+    if [ -n "$1" ]; then
+        path=$1
+    else
+        path=$HOME/$2
+    fi
+    case $path in
+        "~") path=$HOME ;;
+        "~/"*) path=$HOME/${path#\~/} ;;
+    esac
+    realpath -m -- "$path"
+}
 
+source_root=${ATERIA_SOURCE_ROOT:-}
+if [ -z "$source_root" ]; then
+    source_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+fi
+source_root=$(realpath -m -- "$source_root")
+config_home=$(xdg_path "${XDG_CONFIG_HOME:-}" .config)
+state_home=$(xdg_path "${XDG_STATE_HOME:-}" .local/state)
+state_file=$state_home/ateria/configs.json
 
-@dataclass(frozen=True)
-class FileSpec:
-    source: Path
-    source_name: str
-    destination: Path
-    strategy: str
-    template: bytes
-    content: bytes
+work=$(mktemp -d "${TMPDIR:-/tmp}/ateria-config.XXXXXXXX") \
+    || fail "cannot create a temporary directory"
 
+# Roll back a half-finished install when the script exits unexpectedly.
+rollback_active=0
+rollback_files=
+rollback_backup=
+rollback_name=
 
-@dataclass(frozen=True)
-class Component:
-    component_id: str
-    name: str
-    description: str
-    default: bool
-    detect: tuple[str, ...]
-    validate: tuple[str, ...]
-    reload: tuple[str, ...]
-    reload_optional: bool
-    files: tuple[FileSpec, ...]
+finish() {
+    status=$1
+    if [ "$rollback_active" = 1 ]; then
+        if [ -n "$rollback_files" ] && [ -f "$rollback_files" ]; then
+            while IFS= read -r destination; do
+                rm -f -- "$destination" 2>/dev/null || true
+            done < "$rollback_files"
+        fi
+        restore_backup "$rollback_backup" 1 >/dev/null 2>&1 || true
+        warn "could not install $rollback_name; restored the backup"
+        rollback_active=0
+    fi
+    rm -rf -- "$work"
+    exit "$status"
+}
+trap 'finish $?' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
-    @property
-    def managed_files(self) -> tuple[FileSpec, ...]:
-        return tuple(file for file in self.files if file.strategy == "managed")
+# ---------------------------------------------------------------------------
+# JSON reader for the state and backup files
+# ---------------------------------------------------------------------------
 
-    @property
-    def seed_files(self) -> tuple[FileSpec, ...]:
-        return tuple(file for file in self.files if file.strategy == "seed")
-
-    @property
-    def generated_files(self) -> tuple[FileSpec, ...]:
-        return tuple(file for file in self.files if file.strategy == "generated")
-
-    @property
-    def initial_files(self) -> tuple[FileSpec, ...]:
-        return self.seed_files + self.generated_files
-
-
-def source_root() -> Path:
-    override = os.getenv("ATERIA_SOURCE_ROOT")
-    return Path(override).expanduser().resolve() if override else Path(__file__).resolve().parent.parent
-
-
-def xdg_path(variable: str, fallback: str) -> Path:
-    return Path(os.getenv(variable, str(Path.home() / fallback))).expanduser().resolve()
-
-
-def runtime_paths() -> dict[str, Path]:
-    return {
-        "config_home": xdg_path("XDG_CONFIG_HOME", ".config"),
-        "state_home": xdg_path("XDG_STATE_HOME", ".local/state"),
+# Emit flat records for the machine-written JSON files:
+#   state:  schema <n> / component <id> / backup <id> <path>
+#           file <id> <destination> <installed_hash> <source>
+#   backup: entry <destination> <backup> <symlink>
+parse_json_records() { # mode (state|backup)
+    LC_ALL=C awk -v mode="$1" '
+    function fail(message) {
+        printf "ateria-config: invalid %s file: %s\n", mode, message > "/dev/stderr"
+        exit 1
     }
-
-
-def expand_tokens(value: str, paths: dict[str, Path]) -> str:
-    try:
-        return value.format(**{key: str(path) for key, path in paths.items()})
-    except KeyError as error:
-        raise ConfigError(f"unknown path token in manifest: {error.args[0]}") from error
-
-
-def render_content(template: bytes, paths: dict[str, Path]) -> bytes:
-    content = template.replace(b"@CONFIG_HOME@", str(paths["config_home"]).encode())
-    return content.replace(b"@STATE_HOME@", str(paths["state_home"]).encode())
-
-
-def load_components(root: Path, paths: dict[str, Path]) -> dict[str, Component]:
-    manifest_path = root / "configs/manifest.toml"
-    try:
-        manifest = tomllib.loads(manifest_path.read_text())
-    except FileNotFoundError as error:
-        raise ConfigError(f"manifest not found: {manifest_path}") from error
-    except tomllib.TOMLDecodeError as error:
-        raise ConfigError(f"invalid manifest: {error}") from error
-
-    if manifest.get("schema") != 1:
-        raise ConfigError("unsupported config manifest schema")
-
-    components: dict[str, Component] = {}
-    configs_root = (root / "configs").resolve()
-    for data in manifest.get("components", []):
-        component_id = str(data.get("id", "")).strip()
-        if not component_id or component_id in components:
-            raise ConfigError(f"invalid or duplicate component id: {component_id!r}")
-
-        files: list[FileSpec] = []
-        destinations: set[Path] = set()
-        for file_data in data.get("files", []):
-            source_name = str(file_data.get("source", "")).strip()
-            strategy = str(file_data.get("strategy", "managed"))
-            if strategy not in {"managed", "seed", "generated"}:
-                raise ConfigError(f"unsupported strategy for {component_id}: {strategy}")
-
-            source = (root / "configs" / source_name).resolve()
-            if configs_root not in source.parents or not source.is_file():
-                raise ConfigError(f"invalid source for {component_id}: {source_name}")
-
-            destination_text = str(file_data.get("destination", "")).strip()
-            if not destination_text:
-                raise ConfigError(f"missing destination for {component_id}: {source_name}")
-            destination = Path(os.path.abspath(Path(expand_tokens(destination_text, paths)).expanduser()))
-            if destination in destinations:
-                raise ConfigError(f"duplicate destination for {component_id}: {destination}")
-            destinations.add(destination)
-            template = source.read_bytes()
-            content = render_content(template, paths)
-            files.append(FileSpec(source, source_name, destination, strategy, template, content))
-
-        if not files:
-            raise ConfigError(f"component has no files: {component_id}")
-
-        components[component_id] = Component(
-            component_id=component_id,
-            name=str(data.get("name", component_id)),
-            description=str(data.get("description", "")),
-            default=bool(data.get("default", False)),
-            detect=tuple(map(str, data.get("detect", []))),
-            validate=tuple(map(str, data.get("validate", []))),
-            reload=tuple(map(str, data.get("reload", []))),
-            reload_optional=bool(data.get("reload_optional", False)),
-            files=tuple(files),
-        )
-
-    return components
-
-
-def state_path(paths: dict[str, Path]) -> Path:
-    return paths["state_home"] / "ateria/configs.json"
-
-
-def load_state(paths: dict[str, Path]) -> dict[str, Any]:
-    path = state_path(paths)
-    try:
-        state = json.loads(path.read_text())
-    except FileNotFoundError:
-        return {"schema": STATE_SCHEMA, "components": {}}
-    except json.JSONDecodeError as error:
-        raise ConfigError(f"invalid state file {path}: {error}") from error
-
-    if state.get("schema") != STATE_SCHEMA or not isinstance(state.get("components"), dict):
-        raise ConfigError(f"unsupported state file: {path}")
-    return state
-
-
-def atomic_write(path: Path, content: bytes, mode: int = 0o644) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
-    temporary = Path(temporary_name)
-    try:
-        with os.fdopen(descriptor, "wb") as stream:
-            stream.write(content)
-            stream.flush()
-            os.fsync(stream.fileno())
-        temporary.chmod(mode)
-        os.replace(temporary, path)
-    finally:
-        temporary.unlink(missing_ok=True)
-
-
-def atomic_symlink(path: Path, target: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
-    os.close(descriptor)
-    temporary = Path(temporary_name)
-    try:
-        temporary.unlink()
-        temporary.symlink_to(target)
-        os.replace(temporary, path)
-    finally:
-        temporary.unlink(missing_ok=True)
-
-
-def save_state(paths: dict[str, Path], state: dict[str, Any]) -> None:
-    content = (json.dumps(state, indent=2, sort_keys=True) + "\n").encode()
-    atomic_write(state_path(paths), content)
-
-
-def file_hash(path: Path) -> str | None:
-    try:
-        content = path.read_bytes()
-    except (FileNotFoundError, IsADirectoryError, PermissionError):
-        return None
-    return hashlib.sha256(content).hexdigest()
-
-
-def path_exists(path: Path) -> bool:
-    """Return true for regular paths and broken symbolic links."""
-    return path.exists() or path.is_symlink()
-
-
-def source_hash(file: FileSpec) -> str:
-    return hashlib.sha256(file.content).hexdigest()
-
-
-def install_file(file: FileSpec, destination: Path | None = None, content: bytes | None = None) -> None:
-    target = destination or file.destination
-    atomic_write(target, file.content if content is None else content, file.source.stat().st_mode & 0o777)
-
-
-def available(component: Component) -> bool:
-    return all(shutil.which(command) is not None for command in component.detect)
-
-
-def require_component(components: dict[str, Component], component_id: str) -> Component:
-    try:
-        return components[component_id]
-    except KeyError as error:
-        choices = ", ".join(sorted(components)) or "none"
-        raise ConfigError(f"unknown component {component_id!r}; available components: {choices}") from error
-
-
-def confirm(message: str, assume_yes: bool) -> None:
-    if assume_yes:
-        return
-    if not sys.stdin.isatty():
-        raise ConfigError(f"{message} Re-run with --yes to confirm.")
-    response = input(f"{message} [y/N] ").strip().lower()
-    if response not in {"y", "yes"}:
-        raise ConfigError("cancelled")
-
-
-def command_for(component: Component, field: str, paths: dict[str, Path]) -> list[str]:
-    command = getattr(component, field)
-    return [expand_tokens(argument, paths) for argument in command]
-
-
-def run_validation(
-    component: Component,
-    paths: dict[str, Path],
-    writes: dict[Path, FileSpec],
-    deletes: set[Path] | None = None,
-) -> None:
-    if not component.validate:
-        return
-
-    deletes = deletes or set()
-    config_home = paths["config_home"]
-    with tempfile.TemporaryDirectory(prefix="ateria-config-") as temporary_name:
-        staged_home = Path(temporary_name) / "home"
-        staged_config = staged_home / ".config"
-
-        # Copy each affected application's current directory so user-owned
-        # includes participate in validation. Dereference links into the
-        # temporary tree to ensure staged writes cannot escape the tree.
-        affected = {file.destination for file in component.files} | set(writes) | set(deletes)
-        roots: set[str] = set()
-        for destination in affected:
-            try:
-                relative = destination.relative_to(config_home)
-            except ValueError as error:
-                raise ConfigError(f"cannot stage file outside XDG_CONFIG_HOME: {destination}") from error
-            if not relative.parts:
-                raise ConfigError(f"cannot stage XDG_CONFIG_HOME itself: {destination}")
-            roots.add(relative.parts[0])
-
-        try:
-            for name in roots:
-                current = config_home / name
-                staged = staged_config / name
-                if current.is_dir():
-                    shutil.copytree(current, staged, symlinks=False, ignore_dangling_symlinks=True)
-                elif current.is_file():
-                    staged.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(current, staged)
-        except (OSError, shutil.Error) as error:
-            raise ConfigError(f"cannot stage {component.name} for validation: {error}") from error
-
-        for destination in deletes:
-            relative = destination.relative_to(config_home)
-            staged = staged_config / relative
-            if staged.is_dir() and not staged.is_symlink():
-                shutil.rmtree(staged)
-            else:
-                staged.unlink(missing_ok=True)
-
-        staged_paths = dict(paths)
-        staged_paths["config_home"] = staged_config
-        for destination, file in writes.items():
-            staged = staged_config / destination.relative_to(config_home)
-            install_file(file, staged, render_content(file.template, staged_paths))
-
-        command = command_for(component, "validate", staged_paths)
-        environment = dict(os.environ)
-        environment["HOME"] = str(staged_home)
-        environment["XDG_CONFIG_HOME"] = str(staged_config)
-        try:
-            result = subprocess.run(command, capture_output=True, text=True, check=False, env=environment)
-        except FileNotFoundError as error:
-            raise ConfigError(f"cannot validate {component.name}; command not found: {command[0]}") from error
-        if result.returncode != 0:
-            detail = (result.stderr or result.stdout).strip()
-            raise ConfigError(f"{component.name} validation failed: {detail or 'unknown error'}")
-
-
-def run_reload(component: Component, paths: dict[str, Path]) -> None:
-    if not component.reload:
-        return
-    try:
-        result = subprocess.run(command_for(component, "reload", paths), capture_output=True, text=True, check=False)
-    except FileNotFoundError:
-        return
-    if result.returncode != 0 and not component.reload_optional:
-        detail = (result.stderr or result.stdout).strip()
-        print(f"warning: could not reload {component.name}: {detail or 'command failed'}", file=sys.stderr)
-
-
-def create_backup(component: Component, paths: dict[str, Path]) -> str | None:
-    existing = [file for file in component.managed_files if path_exists(file.destination)]
-    if not existing:
-        return None
-
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
-    backup_dir = paths["state_home"] / f"ateria/backups/{stamp}-{component.component_id}"
-    backup_dir.mkdir(parents=True)
-    entries = []
-    for index, file in enumerate(existing):
-        entry = {"destination": str(file.destination)}
-        if file.destination.is_symlink():
-            entry["symlink"] = os.readlink(file.destination)
-        else:
-            backup = backup_dir / f"{index:03d}-{file.destination.name}"
-            shutil.copy2(file.destination, backup)
-            entry["backup"] = str(backup)
-        entries.append(entry)
-
-    atomic_write(backup_dir / "backup.json", (json.dumps({"files": entries}, indent=2) + "\n").encode())
-    return str(backup_dir)
-
-
-def install_component(
-    component: Component,
-    paths: dict[str, Path],
-    state: dict[str, Any],
-    assume_yes: bool,
-    force: bool,
-) -> None:
-    if component.component_id in state["components"]:
-        raise ConfigError(f"{component.name} is already installed; use update instead")
-    if not available(component) and not force:
-        missing = ", ".join(command for command in component.detect if shutil.which(command) is None)
-        raise ConfigError(f"{component.name} is unavailable; missing command(s): {missing}")
-
-    replaced = [
-        file.destination
-        for file in component.managed_files
-        if path_exists(file.destination) and file_hash(file.destination) != source_hash(file)
-    ]
-    if replaced:
-        targets = "\n  ".join(map(str, replaced))
-        confirm(f"Install {component.name} and replace these files after backing them up?\n  {targets}", assume_yes)
-    else:
-        confirm(f"Install the {component.name} preset?", assume_yes)
-
-    writes = {file.destination: file for file in component.managed_files}
-    writes.update({file.destination: file for file in component.initial_files if not path_exists(file.destination)})
-    run_validation(component, paths, writes)
-
-    backup = create_backup(component, paths)
-    existed_before = {file.destination: path_exists(file.destination) for file in component.files}
-    tracked: dict[str, Any] = {}
-    try:
-        for file in component.managed_files:
-            install_file(file)
-            tracked[str(file.destination)] = {
-                "source": file.source_name,
-                "installed_hash": source_hash(file),
+    function skip_space() {
+        while (position <= length(text) && substr(text, position, 1) ~ /[ \t\r\n]/)
+            position++
+    }
+    function expect(character) {
+        skip_space()
+        if (substr(text, position, 1) != character)
+            fail("expected " character)
+        position++
+    }
+    function hex_value(digits,    i, digit, value) {
+        value = 0
+        for (i = 1; i <= length(digits); i++) {
+            digit = index("0123456789abcdef", tolower(substr(digits, i, 1))) - 1
+            if (digit < 0)
+                fail("invalid unicode escape")
+            value = value * 16 + digit
+        }
+        return value
+    }
+    function utf8(code) {
+        if (code < 128)
+            return sprintf("%c", code)
+        if (code < 2048)
+            return sprintf("%c%c", 192 + int(code / 64), 128 + code % 64)
+        if (code < 65536)
+            return sprintf("%c%c%c", 224 + int(code / 4096), 128 + int(code / 64) % 64, 128 + code % 64)
+        return sprintf("%c%c%c%c", 240 + int(code / 262144), 128 + int(code / 4096) % 64, 128 + int(code / 64) % 64, 128 + code % 64)
+    }
+    function parse_string(    out, character, escape, code) {
+        expect("\"")
+        out = ""
+        while (1) {
+            if (position > length(text))
+                fail("unterminated string")
+            character = substr(text, position, 1)
+            position++
+            if (character == "\"")
+                return out
+            if (character != "\\") {
+                out = out character
+                continue
             }
-            print(f"installed {file.destination}")
-        for file in component.initial_files:
-            if not path_exists(file.destination):
-                install_file(file)
-                owner = "user-owned" if file.strategy == "seed" else "generated"
-                print(f"created {owner} {file.destination}")
-        state["components"][component.component_id] = {"backup": backup, "files": tracked}
-        save_state(paths, state)
-    except OSError as error:
-        state["components"].pop(component.component_id, None)
-        for destination, existed in existed_before.items():
-            if not existed:
-                destination.unlink(missing_ok=True)
-        restore_backup(backup, overwrite=True)
-        raise ConfigError(f"could not install {component.name}; restored the backup: {error}") from error
+            if (position > length(text))
+                fail("unterminated escape")
+            escape = substr(text, position, 1)
+            position++
+            if (escape == "n") out = out "\n"
+            else if (escape == "t") out = out "\t"
+            else if (escape == "r") out = out "\r"
+            else if (escape == "b") out = out "\b"
+            else if (escape == "f") out = out "\f"
+            else if (escape == "u") {
+                code = hex_value(substr(text, position, 4))
+                position += 4
+                out = out utf8(code)
+            } else out = out escape
+        }
+    }
+    function parse_scalar(    start) {
+        skip_space()
+        if (substr(text, position, 1) == "\"")
+            return parse_string()
+        if (substr(text, position, 4) == "true") { position += 4; return "true" }
+        if (substr(text, position, 5) == "false") { position += 5; return "false" }
+        if (substr(text, position, 4) == "null") { position += 4; return "" }
+        start = position
+        while (position <= length(text) && substr(text, position, 1) ~ /[-+0-9.eE]/)
+            position++
+        if (start == position)
+            fail("unexpected value")
+        return substr(text, start, position - start)
+    }
+    function skip_value(    character) {
+        skip_space()
+        character = substr(text, position, 1)
+        if (character == "\"") { parse_string(); return }
+        if (character == "{") { skip_object(); return }
+        if (character == "[") { skip_array(); return }
+        parse_scalar()
+    }
+    function skip_object(    character) {
+        expect("{")
+        skip_space()
+        if (substr(text, position, 1) == "}") { position++; return }
+        while (1) {
+            parse_string()
+            expect(":")
+            skip_value()
+            skip_space()
+            character = substr(text, position, 1)
+            position++
+            if (character == "}") return
+            if (character != ",") fail("expected , or }")
+        }
+    }
+    function skip_array(    character) {
+        expect("[")
+        skip_space()
+        if (substr(text, position, 1) == "]") { position++; return }
+        while (1) {
+            skip_value()
+            skip_space()
+            character = substr(text, position, 1)
+            position++
+            if (character == "]") return
+            if (character != ",") fail("expected , or ]")
+        }
+    }
+    function parse_state_entry(id, destination,    key, character, installed_hash, source) {
+        installed_hash = ""
+        source = ""
+        expect("{")
+        skip_space()
+        if (substr(text, position, 1) == "}") position++
+        else while (1) {
+            key = parse_string()
+            expect(":")
+            if (key == "installed_hash") installed_hash = parse_scalar()
+            else if (key == "source") source = parse_scalar()
+            else skip_value()
+            skip_space()
+            character = substr(text, position, 1)
+            position++
+            if (character == "}") break
+            if (character != ",") fail("expected , or }")
+        }
+        print "file\t" id "\t" destination "\t" installed_hash "\t" source
+    }
+    function parse_state_component(id,    key, character, destination, backup) {
+        print "component\t" id
+        expect("{")
+        skip_space()
+        if (substr(text, position, 1) == "}") { position++; return }
+        while (1) {
+            key = parse_string()
+            expect(":")
+            if (key == "backup") {
+                backup = parse_scalar()
+                if (backup != "") print "backup\t" id "\t" backup
+            } else if (key == "files") {
+                expect("{")
+                skip_space()
+                if (substr(text, position, 1) == "}") position++
+                else while (1) {
+                    destination = parse_string()
+                    expect(":")
+                    parse_state_entry(id, destination)
+                    skip_space()
+                    character = substr(text, position, 1)
+                    position++
+                    if (character == "}") break
+                    if (character != ",") fail("expected , or }")
+                }
+            } else skip_value()
+            skip_space()
+            character = substr(text, position, 1)
+            position++
+            if (character == "}") return
+            if (character != ",") fail("expected , or }")
+        }
+    }
+    function parse_state_root(    key, character, id) {
+        expect("{")
+        skip_space()
+        if (substr(text, position, 1) == "}") { position++; return }
+        while (1) {
+            key = parse_string()
+            expect(":")
+            if (key == "schema") print "schema\t" parse_scalar()
+            else if (key == "components") {
+                expect("{")
+                skip_space()
+                if (substr(text, position, 1) == "}") position++
+                else while (1) {
+                    id = parse_string()
+                    expect(":")
+                    parse_state_component(id)
+                    skip_space()
+                    character = substr(text, position, 1)
+                    position++
+                    if (character == "}") break
+                    if (character != ",") fail("expected , or }")
+                }
+            } else skip_value()
+            skip_space()
+            character = substr(text, position, 1)
+            position++
+            if (character == "}") return
+            if (character != ",") fail("expected , or }")
+        }
+    }
+    function parse_backup_entry(    key, character, destination, backup, link) {
+        destination = ""
+        backup = ""
+        link = ""
+        expect("{")
+        skip_space()
+        if (substr(text, position, 1) == "}") position++
+        else while (1) {
+            key = parse_string()
+            expect(":")
+            if (key == "destination") destination = parse_scalar()
+            else if (key == "backup") backup = parse_scalar()
+            else if (key == "symlink") link = parse_scalar()
+            else skip_value()
+            skip_space()
+            character = substr(text, position, 1)
+            position++
+            if (character == "}") break
+            if (character != ",") fail("expected , or }")
+        }
+        # Empty fields would be lost by `read` with a whitespace separator,
+        # so emit one record per present field instead of an entry record.
+        if (destination != "" && link != "")
+            print "symlink\t" destination "\t" link
+        else if (destination != "" && backup != "")
+            print "backup\t" destination "\t" backup
+    }
+    function parse_backup_root(    key, character) {
+        expect("{")
+        skip_space()
+        if (substr(text, position, 1) == "}") { position++; return }
+        while (1) {
+            key = parse_string()
+            expect(":")
+            if (key == "files") {
+                expect("[")
+                skip_space()
+                if (substr(text, position, 1) == "]") position++
+                else while (1) {
+                    parse_backup_entry()
+                    skip_space()
+                    character = substr(text, position, 1)
+                    position++
+                    if (character == "]") break
+                    if (character != ",") fail("expected , or ]")
+                }
+            } else skip_value()
+            skip_space()
+            character = substr(text, position, 1)
+            position++
+            if (character == "}") return
+            if (character != ",") fail("expected , or }")
+        }
+    }
+    { text = text $0 "\n" }
+    END {
+        position = 1
+        if (mode == "state") parse_state_root()
+        else parse_backup_root()
+        skip_space()
+        if (position <= length(text))
+            fail("trailing data")
+    }'
+}
 
-    run_reload(component, paths)
+# Escape a value for a JSON string.
+json_string() {
+    VALUE=$1 awk 'BEGIN {
+        value = ENVIRON["VALUE"]
+        out = ""
+        for (i = 1; i <= length(value); i++) {
+            character = substr(value, i, 1)
+            if (character == "\\") out = out "\\\\"
+            else if (character == "\"") out = out "\\\""
+            else if (character == "\t") out = out "\\t"
+            else if (character == "\n") out = out "\\n"
+            else if (character == "\r") out = out "\\r"
+            else out = out character
+        }
+        printf "%s", out
+    }'
+}
 
+# ---------------------------------------------------------------------------
+# Manifest
+# ---------------------------------------------------------------------------
 
-def update_component(component: Component, paths: dict[str, Path], state: dict[str, Any]) -> None:
-    installed = state["components"].get(component.component_id)
-    if installed is None:
-        raise ConfigError(f"{component.name} is not installed")
+# Read the TOML subset used by configs/manifest.toml and emit tab-separated
+# records: component/name/default/..., detect/validate/reload entries and file
+# records (source, destination, strategy).
+read_manifest_records() {
+    awk '
+    function trim(value) {
+        sub(/^[ \t]+/, "", value)
+        sub(/[ \t]+$/, "", value)
+        return value
+    }
+    function unquote(value,    out, i, character, escape) {
+        out = ""
+        for (i = 2; i < length(value); i++) {
+            character = substr(value, i, 1)
+            if (character != "\\") { out = out character; continue }
+            i++
+            escape = substr(value, i, 1)
+            if (escape == "n") out = out "\n"
+            else if (escape == "t") out = out "\t"
+            else if (escape == "r") out = out "\r"
+            else out = out escape
+        }
+        return out
+    }
+    function emit_array(kind, value,    rest, quoted) {
+        rest = value
+        while (match(rest, /"[^"]*"/)) {
+            quoted = substr(rest, RSTART, RLENGTH)
+            print kind "\t" unquote(quoted)
+            rest = substr(rest, RSTART + RLENGTH)
+        }
+    }
+    function flush_file() {
+        if (file_open) {
+            print "file\t" file_source "\t" file_destination "\t" file_strategy
+            file_open = 0
+        }
+    }
+    function handle(section, key, value) {
+        if (section == "") {
+            if (key == "schema") print "schema\t" value
+        } else if (section == "component") {
+            if (key == "id") print "component\t" unquote(value)
+            else if (key == "name" || key == "description") print key "\t" unquote(value)
+            else if (key == "default" || key == "reload_optional") print key "\t" value
+            else if (key == "detect" || key == "validate" || key == "reload")
+                emit_array(key, value)
+        } else if (section == "file") {
+            if (key == "source") file_source = unquote(value)
+            else if (key == "destination") file_destination = unquote(value)
+            else if (key == "strategy") file_strategy = unquote(value)
+        }
+    }
+    {
+        line = $0
+        if (in_array) {
+            array = array " " line
+            if (line ~ /\]/) {
+                in_array = 0
+                handle(array_section, array_key, array)
+            }
+            next
+        }
+        sub(/#.*/, "", line)
+        line = trim(line)
+        if (line == "")
+            next
+        if (line == "[[components]]") {
+            flush_file()
+            section = "component"
+            next
+        }
+        if (line == "[[components.files]]") {
+            flush_file()
+            section = "file"
+            file_open = 1
+            file_source = file_destination = file_strategy = ""
+            next
+        }
+        equals = index(line, "=")
+        if (equals == 0)
+            next
+        key = trim(substr(line, 1, equals - 1))
+        value = trim(substr(line, equals + 1))
+        if (substr(value, 1, 1) == "[" && value !~ /\]/) {
+            in_array = 1
+            array = value
+            array_key = key
+            array_section = section
+            next
+        }
+        handle(section, key, value)
+    }
+    END {
+        flush_file()
+        if (in_array)
+            handle(array_section, array_key, array)
+    }' "$source_root/configs/manifest.toml"
+}
 
-    old_files: dict[str, Any] = installed.get("files", {})
-    current_specs = {str(file.destination): file for file in component.managed_files}
-    writes: dict[Path, FileSpec] = {}
-    conflict_writes: dict[Path, tuple[FileSpec, str]] = {}
-    deletes: set[Path] = set()
-    new_tracking: dict[str, Any] = {}
+read_manifest() {
+    manifest=$source_root/configs/manifest.toml
+    [ -r "$manifest" ] || fail "manifest not found: $manifest"
+    read_manifest_records > "$work/manifest.records" \
+        || fail "invalid manifest: $manifest"
 
-    for destination_text, file in current_specs.items():
-        destination = file.destination
-        new_hash = source_hash(file)
-        previous = old_files.get(destination_text)
-        current_hash = file_hash(destination)
+    : > "$work/order"
+    component=
+    file_index=0
+    schema_seen=0
+    while IFS=$tab read -r kind first second third fourth; do
+        case $kind in
+            schema)
+                [ "$first" = 1 ] || fail "unsupported config manifest schema"
+                schema_seen=1
+                ;;
+            component)
+                [ -n "$first" ] || fail "invalid or duplicate component id: '$first'"
+                if [ -d "$work/component.$first" ]; then
+                    fail "invalid or duplicate component id: '$first'"
+                fi
+                component=$first
+                printf '%s\n' "$component" >> "$work/order"
+                mkdir -p -- "$work/component.$component/files"
+                file_index=0
+                ;;
+            name|description|default|reload_optional)
+                printf '%s\n' "$first" > "$work/component.$component/$kind"
+                ;;
+            detect|validate|reload)
+                printf '%s\n' "$first" >> "$work/component.$component/$kind"
+                ;;
+            file)
+                # An empty TOML field would collapse when read with a
+                # whitespace separator, so require all three fields here.
+                if [ -z "$first" ] || [ -z "$second" ] || [ -z "$third" ]; then
+                    fail "invalid file entry for $component: source, destination and strategy are required"
+                fi
+                file_index=$((file_index + 1))
+                directory=$(printf '%s/component.%s/files/%03d' "$work" "$component" "$file_index")
+                mkdir -p -- "$directory"
+                printf '%s\n' "$first" > "$directory/source_name"
+                printf '%s\n' "$second" > "$directory/destination"
+                printf '%s\n' "$third" > "$directory/strategy"
+                ;;
+            *)
+                fail "invalid manifest record: $kind"
+                ;;
+        esac
+    done < "$work/manifest.records"
+    [ "$schema_seen" = 1 ] || fail "unsupported config manifest schema"
 
-        if previous is None:
-            if current_hash is None or current_hash == new_hash:
-                if current_hash != new_hash:
-                    writes[destination] = file
-                new_tracking[destination_text] = {"source": file.source_name, "installed_hash": new_hash}
-            else:
-                proposed = destination.with_name(destination.name + ".new")
-                conflict_writes[proposed] = (file, f"{destination} is unmanaged")
+    # The name is optional in the manifest; fall back to the id.
+    while IFS= read -r id; do
+        if [ ! -f "$work/component.$id/name" ]; then
+            printf '%s\n' "$id" > "$work/component.$id/name"
+        fi
+    done < "$work/order"
+}
+
+# Copy each source file, normalize its destination and render the content.
+prepare_files() {
+    configs_root=$(realpath -m -- "$source_root/configs")
+    while IFS= read -r id; do
+        files_dir=$work/component.$id/files
+        seen_destinations=$work/component.$id/destinations
+        : > "$seen_destinations"
+        for file_dir in "$files_dir"/*; do
+            [ -d "$file_dir" ] || continue
+            source_name=$(cat "$file_dir/source_name")
+            source_path=$source_root/configs/$source_name
+            resolved=$(realpath -m -- "$source_path")
+            case $resolved in
+                "$configs_root"/*) ;;
+                *) fail "invalid source for $id: $source_name" ;;
+            esac
+            [ -f "$resolved" ] || fail "invalid source for $id: $source_name"
+
+            strategy=$(cat "$file_dir/strategy")
+            case $strategy in
+                managed|seed|generated) ;;
+                *) fail "unsupported strategy for $id: $strategy" ;;
+            esac
+
+            raw_destination=$(cat "$file_dir/destination")
+            [ -n "$raw_destination" ] \
+                || fail "missing destination for $id: $source_name"
+            destination=$(expand_tokens "$raw_destination" "$config_home")
+            destination=$(realpath -ms -- "$destination")
+            if grep -Fqx -- "$destination" "$seen_destinations"; then
+                fail "duplicate destination for $id: $destination"
+            fi
+            printf '%s\n' "$destination" >> "$seen_destinations"
+
+            cp -p -- "$resolved" "$file_dir/template"
+            printf '%s\n' "$destination" > "$file_dir/destination"
+            render_content "$file_dir/template" "$config_home" > "$file_dir/content"
+        done
+    done < "$work/order"
+}
+
+# Replace @CONFIG_HOME@ and @STATE_HOME@ in a template file. $2 is the config
+# home to substitute, which may be a staged copy during validation.
+render_content() {
+    CONFIG_HOME=$2 STATE_HOME=$state_home awk '
+    function replace_all(value, search, replacement,    position, out) {
+        out = ""
+        while ((position = index(value, search)) > 0) {
+            out = out substr(value, 1, position - 1) replacement
+            value = substr(value, position + length(search))
+        }
+        return out value
+    }
+    {
+        line = replace_all($0, "@CONFIG_HOME@", ENVIRON["CONFIG_HOME"])
+        line = replace_all(line, "@STATE_HOME@", ENVIRON["STATE_HOME"])
+        print line
+    }' "$1"
+}
+
+component_dir() {
+    printf '%s/component.%s' "$work" "$1"
+}
+
+component_attr() { # id, name
+    attribute=$(component_dir "$1")/$2
+    if [ -f "$attribute" ]; then
+        cat "$attribute"
+    fi
+}
+
+component_available() {
+    directory=$(component_dir "$1")
+    [ -f "$directory/detect" ] || return 0
+    while IFS= read -r command_name; do
+        if ! command -v "$command_name" >/dev/null 2>&1; then
+            return 1
+        fi
+    done < "$directory/detect"
+    return 0
+}
+
+missing_commands() {
+    missing=
+    if [ -f "$(component_dir "$1")/detect" ]; then
+        while IFS= read -r command_name; do
+            if ! command -v "$command_name" >/dev/null 2>&1; then
+                if [ -n "$missing" ]; then
+                    missing="$missing, $command_name"
+                else
+                    missing=$command_name
+                fi
+            fi
+        done < "$(component_dir "$1")/detect"
+    fi
+    printf '%s' "$missing"
+}
+
+require_component() {
+    if [ -d "$(component_dir "$1")" ]; then
+        return 0
+    fi
+    choices=$(paste -sd, - < "$work/order" | tr ',' '\n' | sort | paste -sd, -)
+    choices=$(printf '%s' "$choices" | sed 's/,/, /g')
+    fail "unknown component '$1'; available components: ${choices:-none}"
+}
+
+# ---------------------------------------------------------------------------
+# State
+# ---------------------------------------------------------------------------
+
+state_load() {
+    rm -rf -- "$work/state"
+    mkdir -p -- "$work/state"
+    : > "$work/state/components"
+    if [ ! -f "$state_file" ]; then
+        return 0
+    fi
+    parse_json_records state < "$state_file" > "$work/state.records" \
+        || fail "invalid state file $state_file"
+    schema_seen=0
+    while IFS=$tab read -r kind first second third fourth; do
+        case $kind in
+            schema)
+                [ "$first" = "$STATE_SCHEMA" ] || fail "unsupported state file: $state_file"
+                schema_seen=1
+                ;;
+            component)
+                printf '%s\n' "$first" >> "$work/state/components"
+                ;;
+            backup)
+                printf '%s\n' "$second" > "$work/state/backup.$first"
+                ;;
+            file)
+                printf '%s\t%s\t%s\n' "$second" "$third" "$fourth" >> "$work/state/files.$first"
+                ;;
+        esac
+    done < "$work/state.records"
+    [ "$schema_seen" = 1 ] || fail "unsupported state file: $state_file"
+}
+
+state_has_component() {
+    grep -Fqx -- "$1" "$work/state/components"
+}
+
+state_backup() { # id
+    if [ -f "$work/state/backup.$1" ]; then
+        cat "$work/state/backup.$1"
+    fi
+}
+
+state_previous_line() { # id, destination
+    file=$work/state/files.$1
+    [ -f "$file" ] || return 0
+    DESTINATION=$2 awk -F "$tab" \
+        '$1 == ENVIRON["DESTINATION"] { print; exit }' "$file"
+}
+
+state_register_component() { # id, backup
+    printf '%s\n' "$1" >> "$work/state/components"
+    if [ -n "$2" ]; then
+        printf '%s\n' "$2" > "$work/state/backup.$1"
+    fi
+}
+
+state_append_file() { # id, destination, hash, source
+    printf '%s\t%s\t%s\n' "$2" "$3" "$4" >> "$work/state/files.$1"
+}
+
+state_remove_component() { # id
+    grep -Fvx -- "$1" "$work/state/components" > "$work/state/components.new" || true
+    mv -f -- "$work/state/components.new" "$work/state/components"
+    rm -f -- "$work/state/backup.$1" "$work/state/files.$1"
+}
+
+save_state() {
+    directory=$(dirname -- "$state_file")
+    mkdir -p -- "$directory"
+    temporary=$(mktemp "$directory/.configs.json.XXXXXX") \
+        || fail "cannot write state file: $state_file"
+    sort -u "$work/state/components" > "$work/state/components.sorted"
+    {
+        printf '{\n  "components": '
+        if [ ! -s "$work/state/components.sorted" ]; then
+            printf '{},\n'
+        else
+            printf '{\n'
+            first=1
+            while IFS= read -r _state_id; do
+                [ -n "$_state_id" ] || continue
+                if [ "$first" = 1 ]; then
+                    first=0
+                else
+                    printf ',\n'
+                fi
+                printf '    "%s": {\n' "$(json_string "$_state_id")"
+                backup=$(state_backup "$_state_id")
+                if [ -n "$backup" ]; then
+                    printf '      "backup": "%s",\n' "$(json_string "$backup")"
+                else
+                    printf '      "backup": null,\n'
+                fi
+                printf '      "files": '
+                if [ -f "$work/state/files.$_state_id" ] \
+                    && [ -s "$work/state/files.$_state_id" ]; then
+                    printf '{\n'
+                    sort -u "$work/state/files.$_state_id" | {
+                        inner=1
+                        while IFS=$tab read -r destination hash source; do
+                            if [ "$inner" = 1 ]; then
+                                inner=0
+                            else
+                                printf ',\n'
+                            fi
+                            printf '        "%s": {\n' "$(json_string "$destination")"
+                            printf '          "installed_hash": "%s",\n' "$(json_string "$hash")"
+                            printf '          "source": "%s"\n' "$(json_string "$source")"
+                            printf '        }'
+                        done
+                        printf '\n      '
+                    }
+                    printf '}\n'
+                else
+                    printf '{}\n'
+                fi
+                printf '    }'
+            done < "$work/state/components.sorted"
+            printf '\n  },\n'
+        fi
+        printf '  "schema": %s\n}\n' "$STATE_SCHEMA"
+    } > "$temporary"
+    chmod 644 "$temporary"
+    mv -f -- "$temporary" "$state_file"
+}
+
+# ---------------------------------------------------------------------------
+# Files
+# ---------------------------------------------------------------------------
+
+path_exists() {
+    [ -e "$1" ] || [ -L "$1" ]
+}
+
+file_hash() { # path
+    if [ -f "$1" ]; then
+        # sha256sum escapes the line and prefixes the hash with a backslash
+        # when the file name contains a backslash or newline.
+        sha256sum -- "$1" 2>/dev/null \
+            | awk '{ hash = $1; sub(/^\\/, "", hash); print hash }'
+    fi
+}
+
+source_hash() { # file_dir
+    sha256sum -- "$1/content" \
+        | awk '{ hash = $1; sub(/^\\/, "", hash); print hash }'
+}
+
+atomic_write() { # destination, mode; content on stdin
+    _write_directory=$(dirname -- "$1")
+    mkdir -p -- "$_write_directory"
+    _write_temporary=$(mktemp "$_write_directory/.$(basename -- "$1").XXXXXX") \
+        || fail "cannot write $1"
+    cat > "$_write_temporary"
+    chmod "$2" "$_write_temporary"
+    mv -f -- "$_write_temporary" "$1"
+}
+
+atomic_symlink() { # path, target
+    _write_directory=$(dirname -- "$1")
+    mkdir -p -- "$_write_directory"
+    _write_temporary=$(mktemp "$_write_directory/.$(basename -- "$1").XXXXXX") \
+        || fail "cannot write $1"
+    rm -f -- "$_write_temporary"
+    ln -s -- "$2" "$_write_temporary"
+    mv -f -- "$_write_temporary" "$1"
+}
+
+install_file() { # file_dir, destination
+    mode=$(stat -c %a -- "$1/template")
+    atomic_write "$2" "$mode" < "$1/content"
+}
+
+# ---------------------------------------------------------------------------
+# Validation and reload
+# ---------------------------------------------------------------------------
+
+run_validation() { # id, writes file, optional deletes file
+    id=$1
+    writes=$2
+    deletes=${3:-}
+    directory=$(component_dir "$id")
+    [ -f "$directory/validate" ] || return 0
+    name=$(component_attr "$id" name)
+
+    staged_home=$work/home
+    staged_config=$staged_home/.config
+    rm -rf -- "$staged_home"
+    mkdir -p -- "$staged_config"
+
+    affected=$work/affected
+    : > "$affected"
+    for file_dir in "$directory"/files/*; do
+        [ -d "$file_dir" ] || continue
+        cat "$file_dir/destination" >> "$affected"
+    done
+    cut -f1 "$writes" >> "$affected"
+    if [ -n "$deletes" ] && [ -f "$deletes" ]; then
+        cat "$deletes" >> "$affected"
+    fi
+
+    # Copy each affected application directory so user-owned includes take
+    # part in validation. Links are dereferenced into the staging tree so a
+    # staged write cannot escape it.
+    roots=$work/roots
+    : > "$roots"
+    while IFS= read -r destination; do
+        case $destination in
+            "$config_home"/*) relative=${destination#"$config_home"/} ;;
+            *) fail "cannot stage file outside XDG_CONFIG_HOME: $destination" ;;
+        esac
+        [ -n "$relative" ] || fail "cannot stage XDG_CONFIG_HOME itself: $destination"
+        printf '%s\n' "${relative%%/*}" >> "$roots"
+    done < "$affected"
+    sort -u -o "$roots" "$roots"
+
+    while IFS= read -r root_name; do
+        current=$config_home/$root_name
+        staged=$staged_config/$root_name
+        if [ -d "$current" ]; then
+            # Dangling links are skipped, matching the previous behavior.
+            cp -RL -- "$current" "$staged" 2>/dev/null || true
+        elif [ -f "$current" ]; then
+            mkdir -p -- "$(dirname -- "$staged")"
+            cp -p -- "$current" "$staged" \
+                || fail "cannot stage $name for validation"
+        fi
+    done < "$roots"
+
+    if [ -n "$deletes" ] && [ -f "$deletes" ]; then
+        while IFS= read -r destination; do
+            case $destination in
+                "$config_home"/*) relative=${destination#"$config_home"/} ;;
+                *) fail "cannot stage file outside XDG_CONFIG_HOME: $destination" ;;
+            esac
+            staged=$staged_config/$relative
+            if [ -d "$staged" ] && [ ! -L "$staged" ]; then
+                rm -rf -- "$staged"
+            else
+                rm -f -- "$staged"
+            fi
+        done < "$deletes"
+    fi
+
+    while IFS=$tab read -r destination file_dir; do
+        case $destination in
+            "$config_home"/*) relative=${destination#"$config_home"/} ;;
+            *) fail "cannot stage file outside XDG_CONFIG_HOME: $destination" ;;
+        esac
+        staged=$staged_config/$relative
+        render_content "$file_dir/template" "$staged_config" > "$work/rendered"
+        mode=$(stat -c %a -- "$file_dir/template")
+        atomic_write "$staged" "$mode" < "$work/rendered"
+    done < "$writes"
+
+    set --
+    while IFS= read -r argument; do
+        expanded=$(expand_tokens "$argument" "$staged_config")
+        set -- "$@" "$expanded"
+    done < "$directory/validate"
+    command_name=${1:-}
+    [ -n "$command_name" ] || return 0
+    command -v "$command_name" >/dev/null 2>&1 \
+        || fail "cannot validate $name; command not found: $command_name"
+
+    validate_status=0
+    ( HOME="$staged_home" XDG_CONFIG_HOME="$staged_config" "$@" ) \
+        > "$work/validate.out" 2> "$work/validate.err" || validate_status=$?
+    if [ "$validate_status" -ne 0 ]; then
+        detail=$(cat "$work/validate.err")
+        [ -n "$detail" ] || detail=$(cat "$work/validate.out")
+        detail=$(printf '%s' "$detail" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+        fail "$name validation failed: ${detail:-unknown error}"
+    fi
+}
+
+run_reload() { # id
+    id=$1
+    directory=$(component_dir "$id")
+    [ -f "$directory/reload" ] || return 0
+    set --
+    while IFS= read -r argument; do
+        expanded=$(expand_tokens "$argument" "$config_home")
+        set -- "$@" "$expanded"
+    done < "$directory/reload"
+    command_name=${1:-}
+    [ -n "$command_name" ] || return 0
+    command -v "$command_name" >/dev/null 2>&1 || return 0
+    reload_status=0
+    "$@" > "$work/reload.out" 2> "$work/reload.err" || reload_status=$?
+    if [ "$reload_status" -ne 0 ] \
+        && [ "$(component_attr "$id" reload_optional)" != true ]; then
+        detail=$(cat "$work/reload.err")
+        [ -n "$detail" ] || detail=$(cat "$work/reload.out")
+        detail=$(printf '%s' "$detail" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+        warn "could not reload $(component_attr "$id" name): ${detail:-command failed}"
+    fi
+}
+
+# ---------------------------------------------------------------------------
+# Backups
+# ---------------------------------------------------------------------------
+
+write_backup_json() { # directory, entries file (kind, destination, value)
+    temporary=$1/.backup.json.$$
+    {
+        printf '{\n  "files": ['
+        first=1
+        while IFS=$tab read -r kind destination value; do
+            if [ "$first" = 1 ]; then
+                printf '\n'
+                first=0
+            else
+                printf ',\n'
+            fi
+            printf '    {'
+            printf '\n      "destination": "%s"' "$(json_string "$destination")"
+            if [ "$kind" = backup ]; then
+                printf ',\n      "backup": "%s"' "$(json_string "$value")"
+            fi
+            if [ "$kind" = symlink ]; then
+                printf ',\n      "symlink": "%s"' "$(json_string "$value")"
+            fi
+            printf '\n    }'
+        done < "$2"
+        printf '\n  ]\n}\n'
+    } > "$temporary"
+    mv -f -- "$temporary" "$1/backup.json"
+}
+
+# Back up existing managed files. Prints the backup directory, if any.
+create_backup() { # id
+    id=$1
+    directory=$(component_dir "$id")
+    entries=$work/backup.entries
+    : > "$entries"
+    stamp=$(date -u +%Y%m%dT%H%M%S.%6NZ 2>/dev/null || date -u +%Y%m%dT%H%M%SZ)
+    backup_dir=$state_home/ateria/backups/$stamp-$id
+    mkdir -p -- "$(dirname -- "$backup_dir")"
+    index=0
+    for file_dir in "$directory"/files/*; do
+        [ -d "$file_dir" ] || continue
+        [ "$(cat "$file_dir/strategy")" = managed ] || continue
+        destination=$(cat "$file_dir/destination")
+        path_exists "$destination" || continue
+        if [ ! -d "$backup_dir" ]; then
+            mkdir -- "$backup_dir" || fail "cannot create backup directory: $backup_dir"
+        fi
+        if [ -L "$destination" ]; then
+            printf 'symlink\t%s\t%s\n' "$destination" "$(readlink -- "$destination")" >> "$entries"
+        else
+            backup_file=$backup_dir/$(printf '%03d-%s' "$index" "$(basename -- "$destination")")
+            cp -p -- "$destination" "$backup_file" \
+                || fail "cannot back up $destination"
+            printf 'backup\t%s\t%s\n' "$destination" "$backup_file" >> "$entries"
+        fi
+        index=$((index + 1))
+    done
+    if [ ! -s "$entries" ]; then
+        return 0
+    fi
+    write_backup_json "$backup_dir" "$entries"
+    printf '%s\n' "$backup_dir"
+}
+
+# Restore destinations from a backup.json. With overwrite=0 existing paths are
+# left alone. Restored destinations are listed in $work/restored.
+restore_backup() { # backup.json, overwrite
+    [ -n "$1" ] && [ -f "$1" ] || return 0
+    overwrite=${2:-0}
+    : > "$work/restored"
+    parse_json_records backup < "$1" > "$work/backup.records" 2>/dev/null \
+        || return 0
+    while IFS=$tab read -r kind destination value; do
+        [ -n "$destination" ] || continue
+        if [ "$overwrite" != 1 ] && path_exists "$destination"; then
             continue
-
-        old_hash = str(previous.get("installed_hash", ""))
-        if new_hash == old_hash:
-            new_tracking[destination_text] = previous
-        elif current_hash in {old_hash, new_hash}:
-            if current_hash != new_hash:
-                writes[destination] = file
-            new_tracking[destination_text] = {"source": file.source_name, "installed_hash": new_hash}
-        else:
-            proposed = destination.with_name(destination.name + ".new")
-            conflict_writes[proposed] = (file, f"{destination} has local changes")
-            new_tracking[destination_text] = previous
-
-    for destination_text, previous in old_files.items():
-        if destination_text in current_specs:
+        fi
+        if [ "$kind" = symlink ]; then
+            atomic_symlink "$destination" "$value"
+            printf '%s\n' "$destination" >> "$work/restored"
             continue
-        destination = Path(destination_text)
-        if file_hash(destination) == previous.get("installed_hash"):
-            deletes.add(destination)
-        elif path_exists(destination):
-            print(f"preserved locally modified retired file {destination}")
+        fi
+        if [ "$kind" = backup ] && [ -f "$value" ]; then
+            mode=$(stat -c %a -- "$value")
+            atomic_write "$destination" "$mode" < "$value"
+            printf '%s\n' "$destination" >> "$work/restored"
+        fi
+    done < "$work/backup.records"
+}
 
-    initial_writes = {file.destination: file for file in component.initial_files if not path_exists(file.destination)}
-    validation_writes = dict(writes)
-    validation_writes.update(initial_writes)
-    run_validation(component, paths, validation_writes, deletes)
+# ---------------------------------------------------------------------------
+# Commands
+# ---------------------------------------------------------------------------
 
-    for destination in deletes:
-        destination.unlink(missing_ok=True)
-        print(f"removed retired {destination}")
-    for destination, file in writes.items():
-        install_file(file, destination)
-        print(f"updated {destination}")
-    for destination, file in initial_writes.items():
-        install_file(file, destination)
-        owner = "user-owned" if file.strategy == "seed" else "generated"
-        print(f"created {owner} {destination}")
-    for destination, (file, reason) in conflict_writes.items():
-        install_file(file, destination)
-        print(f"conflict: {reason}; wrote the preset as {destination}")
+confirm() { # message, assume_yes
+    if [ "$2" = 1 ]; then
+        return 0
+    fi
+    if [ ! -t 0 ]; then
+        fail "$1 Re-run with --yes to confirm."
+    fi
+    printf '%s [y/N] ' "$1"
+    answer=
+    read -r answer || answer=
+    answer=$(printf '%s' "$answer" | tr '[:upper:]' '[:lower:]')
+    case $answer in
+        y|yes) ;;
+        *) fail "cancelled" ;;
+    esac
+}
 
-    installed["files"] = new_tracking
-    save_state(paths, state)
-    if writes or deletes:
-        run_reload(component, paths)
-    if not writes and not deletes and not conflict_writes and not initial_writes:
-        print(f"{component.name} is already up to date")
+component_status() { # id; sets status_text and writes details to status_details
+    id=$1
+    status_details=$work/status.details
+    : > "$status_details"
+    status_text="not installed"
+    state_has_component "$id" || return 0
 
+    specs=$work/status.specs
+    specs_destinations=$work/status.specs.destinations
+    : > "$specs"
+    for file_dir in "$(component_dir "$id")"/files/*; do
+        [ -d "$file_dir" ] || continue
+        [ "$(cat "$file_dir/strategy")" = managed ] || continue
+        printf '%s\t%s\n' "$(cat "$file_dir/destination")" "$file_dir" >> "$specs"
+    done
+    cut -f1 "$specs" > "$specs_destinations"
 
-def restore_backup(backup_text: str | None, overwrite: bool = False) -> list[Path]:
-    if not backup_text:
-        return []
-    manifest = Path(backup_text) / "backup.json"
-    try:
-        data = json.loads(manifest.read_text())
-    except (FileNotFoundError, json.JSONDecodeError):
-        return []
+    tracked=$work/status.tracked
+    : > "$tracked"
+    if [ -f "$work/state/files.$id" ]; then
+        cut -f1 "$work/state/files.$id" > "$tracked"
+    fi
 
-    restored = []
-    for entry in data.get("files", []):
-        destination = Path(entry["destination"])
-        if not overwrite and path_exists(destination):
+    has_local_changes=0
+    update_available=0
+
+    if [ -f "$work/state/files.$id" ]; then
+        while IFS=$tab read -r destination installed_hash source; do
+            current_hash=$(file_hash "$destination")
+            if [ -z "$current_hash" ]; then
+                has_local_changes=1
+                printf 'missing: %s\n' "$destination" >> "$status_details"
+            elif [ "$current_hash" != "$installed_hash" ]; then
+                has_local_changes=1
+                printf 'modified: %s\n' "$destination" >> "$status_details"
+            fi
+            file_dir=$(DESTINATION=$destination awk -F "$tab" \
+                '$1 == ENVIRON["DESTINATION"] { print $2; exit }' "$specs")
+            if [ -n "$file_dir" ] \
+                && [ "$(source_hash "$file_dir")" != "$installed_hash" ]; then
+                update_available=1
+                printf 'update available: %s\n' "$destination" >> "$status_details"
+            fi
+        done < "$work/state/files.$id"
+    fi
+
+    while IFS=$tab read -r destination file_dir; do
+        if ! grep -Fqx -- "$destination" "$tracked"; then
+            update_available=1
+            printf 'new managed file: %s\n' "$destination" >> "$status_details"
+        fi
+    done < "$specs"
+
+    while IFS= read -r destination; do
+        if ! grep -Fqx -- "$destination" "$specs_destinations"; then
+            update_available=1
+            printf 'retired managed file: %s\n' "$destination" >> "$status_details"
+        fi
+    done < "$tracked"
+
+    if [ "$has_local_changes" = 1 ] && [ "$update_available" = 1 ]; then
+        status_text="modified; update available"
+    elif [ "$has_local_changes" = 1 ]; then
+        status_text="modified"
+    elif [ "$update_available" = 1 ]; then
+        status_text="update available"
+    else
+        status_text="installed"
+    fi
+}
+
+list_components() {
+    while IFS= read -r id; do
+        component_status "$id"
+        if component_available "$id"; then
+            availability=available
+        else
+            availability="not detected"
+        fi
+        if [ "$(component_attr "$id" default)" = true ]; then
+            marker=default
+        else
+            marker=optional
+        fi
+        printf '%-12s %-12s %-24s %s  %s\n' "$id" "$availability" \
+            "$status_text" "$marker" "$(component_attr "$id" description)"
+    done < "$work/order"
+}
+
+show_status() { # optional component
+    if [ -n "$1" ]; then
+        require_component "$1"
+        printf '%s\n' "$1" > "$work/status.selected"
+        components=$work/status.selected
+    else
+        components=$work/order
+    fi
+    while IFS= read -r id; do
+        component_status "$id"
+        printf '%s: %s\n' "$id" "$status_text"
+        while IFS= read -r detail; do
+            printf '  %s\n' "$detail"
+        done < "$work/status.details"
+    done < "$components"
+}
+
+install_component() { # id, assume_yes, force
+    id=$1
+    name=$(component_attr "$id" name)
+    if state_has_component "$id"; then
+        fail "$name is already installed; use update instead"
+    fi
+    if ! component_available "$id" && [ "$3" != 1 ]; then
+        fail "$name is unavailable; missing command(s): $(missing_commands "$id")"
+    fi
+
+    directory=$(component_dir "$id")
+    replaced=$work/replaced
+    : > "$replaced"
+    for file_dir in "$directory"/files/*; do
+        [ -d "$file_dir" ] || continue
+        [ "$(cat "$file_dir/strategy")" = managed ] || continue
+        destination=$(cat "$file_dir/destination")
+        path_exists "$destination" || continue
+        if [ "$(file_hash "$destination")" = "$(source_hash "$file_dir")" ]; then
             continue
+        fi
+        printf '%s\n' "$destination" >> "$replaced"
+    done
 
-        if "symlink" in entry:
-            atomic_symlink(destination, entry["symlink"])
-            restored.append(destination)
+    if [ -s "$replaced" ]; then
+        targets=$(awk 'NR > 1 { printf "\n" } { printf "  %s", $0 }' "$replaced")
+        confirm "Install $name and replace these files after backing them up?
+$targets" "$2"
+    else
+        confirm "Install the $name preset?" "$2"
+    fi
+
+    writes=$work/writes
+    : > "$writes"
+    for file_dir in "$directory"/files/*; do
+        [ -d "$file_dir" ] || continue
+        destination=$(cat "$file_dir/destination")
+        case $(cat "$file_dir/strategy") in
+            managed)
+                printf '%s\t%s\n' "$destination" "$file_dir" >> "$writes"
+                ;;
+            seed|generated)
+                if ! path_exists "$destination"; then
+                    printf '%s\t%s\n' "$destination" "$file_dir" >> "$writes"
+                fi
+                ;;
+        esac
+    done
+
+    # The validation helpers reuse many scratch variables; isolate them.
+    ( run_validation "$id" "$writes" )
+
+    backup=$(create_backup "$id")
+
+    existed=$work/existed
+    : > "$existed"
+    for file_dir in "$directory"/files/*; do
+        [ -d "$file_dir" ] || continue
+        destination=$(cat "$file_dir/destination")
+        if path_exists "$destination"; then
+            printf '%s\t1\n' "$destination" >> "$existed"
+        else
+            printf '%s\t0\n' "$destination" >> "$existed"
+        fi
+    done
+
+    rollback_files=$work/rollback.new
+    awk -F "$tab" '$2 != 1 { print $1 }' "$existed" > "$rollback_files"
+    rollback_backup=
+    if [ -n "$backup" ]; then
+        rollback_backup=$backup/backup.json
+    fi
+    rollback_name=$name
+    rollback_active=1
+
+    for file_dir in "$directory"/files/*; do
+        [ -d "$file_dir" ] || continue
+        [ "$(cat "$file_dir/strategy")" = managed ] || continue
+        destination=$(cat "$file_dir/destination")
+        install_file "$file_dir" "$destination"
+        printf 'installed %s\n' "$destination"
+    done
+
+    for file_dir in "$directory"/files/*; do
+        [ -d "$file_dir" ] || continue
+        strategy=$(cat "$file_dir/strategy")
+        case $strategy in
+            seed|generated) ;;
+            *) continue ;;
+        esac
+        destination=$(cat "$file_dir/destination")
+        path_exists "$destination" && continue
+        install_file "$file_dir" "$destination"
+        if [ "$strategy" = seed ]; then
+            owner=user-owned
+        else
+            owner=generated
+        fi
+        printf 'created %s %s\n' "$owner" "$destination"
+    done
+
+    state_register_component "$id" "$backup"
+    for file_dir in "$directory"/files/*; do
+        [ -d "$file_dir" ] || continue
+        [ "$(cat "$file_dir/strategy")" = managed ] || continue
+        state_append_file "$id" "$(cat "$file_dir/destination")" \
+            "$(source_hash "$file_dir")" "$(cat "$file_dir/source_name")"
+    done
+    save_state
+    rollback_active=0
+    run_reload "$id"
+}
+
+update_component() { # id
+    id=$1
+    name=$(component_attr "$id" name)
+    if ! state_has_component "$id"; then
+        fail "$name is not installed"
+    fi
+    directory=$(component_dir "$id")
+
+    writes=$work/writes
+    conflicts=$work/conflicts
+    deletes=$work/deletes
+    tracking=$work/tracking
+    : > "$writes"
+    : > "$conflicts"
+    : > "$deletes"
+    : > "$tracking"
+
+    current_destinations=$work/current.destinations
+    : > "$current_destinations"
+    for file_dir in "$directory"/files/*; do
+        [ -d "$file_dir" ] || continue
+        [ "$(cat "$file_dir/strategy")" = managed ] || continue
+        cat "$file_dir/destination" >> "$current_destinations"
+    done
+
+    for file_dir in "$directory"/files/*; do
+        [ -d "$file_dir" ] || continue
+        [ "$(cat "$file_dir/strategy")" = managed ] || continue
+        destination=$(cat "$file_dir/destination")
+        source_name=$(cat "$file_dir/source_name")
+        new_hash=$(source_hash "$file_dir")
+        current_hash=$(file_hash "$destination")
+        previous_line=$(state_previous_line "$id" "$destination")
+
+        if [ -z "$previous_line" ]; then
+            if [ -z "$current_hash" ] || [ "$current_hash" = "$new_hash" ]; then
+                if [ "$current_hash" != "$new_hash" ]; then
+                    printf '%s\t%s\n' "$destination" "$file_dir" >> "$writes"
+                fi
+                printf '%s\t%s\t%s\n' "$destination" "$new_hash" "$source_name" >> "$tracking"
+            else
+                printf '%s.new\t%s\t%s is unmanaged\n' \
+                    "$destination" "$file_dir" "$destination" >> "$conflicts"
+            fi
             continue
+        fi
 
-        backup = Path(entry.get("backup", ""))
-        if backup.is_file():
-            atomic_write(destination, backup.read_bytes(), backup.stat().st_mode & 0o777)
-            restored.append(destination)
-    return restored
+        old_hash=$(printf '%s' "$previous_line" | cut -f2)
+        if [ "$new_hash" = "$old_hash" ]; then
+            printf '%s\n' "$previous_line" >> "$tracking"
+        elif [ -n "$current_hash" ] \
+            && { [ "$current_hash" = "$old_hash" ] \
+                || [ "$current_hash" = "$new_hash" ]; }; then
+            if [ "$current_hash" != "$new_hash" ]; then
+                printf '%s\t%s\n' "$destination" "$file_dir" >> "$writes"
+            fi
+            printf '%s\t%s\t%s\n' "$destination" "$new_hash" "$source_name" >> "$tracking"
+        else
+            printf '%s.new\t%s\t%s has local changes\n' \
+                "$destination" "$file_dir" "$destination" >> "$conflicts"
+            printf '%s\n' "$previous_line" >> "$tracking"
+        fi
+    done
 
+    if [ -f "$work/state/files.$id" ]; then
+        while IFS=$tab read -r destination hash source; do
+            if grep -Fqx -- "$destination" "$current_destinations"; then
+                continue
+            fi
+            if [ "$(file_hash "$destination")" = "$hash" ]; then
+                printf '%s\n' "$destination" >> "$deletes"
+            elif path_exists "$destination"; then
+                printf 'preserved locally modified retired file %s\n' "$destination"
+            fi
+        done < "$work/state/files.$id"
+    fi
 
-def uninstall_component(
-    component: Component,
-    paths: dict[str, Path],
-    state: dict[str, Any],
-    assume_yes: bool,
-) -> None:
-    installed = state["components"].get(component.component_id)
-    if installed is None:
-        raise ConfigError(f"{component.name} is not installed")
-    confirm(f"Uninstall the {component.name} preset and restore its backup where possible?", assume_yes)
+    initial=$work/initial
+    : > "$initial"
+    for file_dir in "$directory"/files/*; do
+        [ -d "$file_dir" ] || continue
+        strategy=$(cat "$file_dir/strategy")
+        case $strategy in
+            seed|generated) ;;
+            *) continue ;;
+        esac
+        destination=$(cat "$file_dir/destination")
+        if ! path_exists "$destination"; then
+            printf '%s\t%s\n' "$destination" "$file_dir" >> "$initial"
+        fi
+    done
 
-    removed: list[Path] = []
-    for destination_text, record in installed.get("files", {}).items():
-        destination = Path(destination_text)
-        if file_hash(destination) == record.get("installed_hash"):
-            destination.unlink(missing_ok=True)
-            removed.append(destination)
-            print(f"removed {destination}")
-        elif path_exists(destination):
-            print(f"preserved locally modified {destination}")
+    validation=$work/validation
+    cat "$writes" > "$validation"
+    cat "$initial" >> "$validation"
+    # The validation helpers reuse many scratch variables; isolate them.
+    ( run_validation "$id" "$validation" "$deletes" )
 
-    restored = restore_backup(installed.get("backup"))
-    for destination in restored:
-        print(f"restored {destination}")
+    while IFS= read -r destination; do
+        rm -f -- "$destination"
+        printf 'removed retired %s\n' "$destination"
+    done < "$deletes"
 
-    del state["components"][component.component_id]
-    save_state(paths, state)
-    if removed or restored:
-        run_reload(component, paths)
+    while IFS=$tab read -r destination file_dir; do
+        install_file "$file_dir" "$destination"
+        printf 'updated %s\n' "$destination"
+    done < "$writes"
 
+    while IFS=$tab read -r destination file_dir; do
+        install_file "$file_dir" "$destination"
+        if [ "$(cat "$file_dir/strategy")" = seed ]; then
+            owner=user-owned
+        else
+            owner=generated
+        fi
+        printf 'created %s %s\n' "$owner" "$destination"
+    done < "$initial"
 
-def component_status(component: Component, state: dict[str, Any]) -> tuple[str, list[str]]:
-    installed = state["components"].get(component.component_id)
-    if installed is None:
-        return "not installed", []
+    while IFS=$tab read -r destination file_dir reason; do
+        install_file "$file_dir" "$destination"
+        printf 'conflict: %s; wrote the preset as %s\n' "$reason" "$destination"
+    done < "$conflicts"
 
-    details = []
-    has_local_changes = False
-    update_available = False
-    specs = {str(file.destination): file for file in component.managed_files}
-    tracked = installed.get("files", {})
-    for destination_text, record in tracked.items():
-        destination = Path(destination_text)
-        current_hash = file_hash(destination)
-        installed_hash = record.get("installed_hash")
-        if current_hash is None:
-            has_local_changes = True
-            details.append(f"missing: {destination}")
-        elif current_hash != installed_hash:
-            has_local_changes = True
-            details.append(f"modified: {destination}")
-        file = specs.get(destination_text)
-        if file and source_hash(file) != installed_hash:
-            update_available = True
-            details.append(f"update available: {destination}")
+    cp -- "$tracking" "$work/state/files.$id"
+    save_state
+    if [ -s "$writes" ] || [ -s "$deletes" ]; then
+        run_reload "$id"
+    fi
+    if [ ! -s "$writes" ] && [ ! -s "$deletes" ] \
+        && [ ! -s "$conflicts" ] && [ ! -s "$initial" ]; then
+        printf '%s is already up to date\n' "$name"
+    fi
+}
 
-    for destination_text, file in specs.items():
-        if destination_text not in tracked:
-            update_available = True
-            details.append(f"new managed file: {file.destination}")
+uninstall_component() { # id, assume_yes
+    id=$1
+    name=$(component_attr "$id" name)
+    if ! state_has_component "$id"; then
+        fail "$name is not installed"
+    fi
+    confirm "Uninstall the $name preset and restore its backup where possible?" "$2"
 
-    for destination_text in tracked:
-        if destination_text not in specs:
-            update_available = True
-            details.append(f"retired managed file: {destination_text}")
+    removed=$work/removed
+    : > "$removed"
+    if [ -f "$work/state/files.$id" ]; then
+        while IFS=$tab read -r destination hash source; do
+            if [ "$(file_hash "$destination")" = "$hash" ]; then
+                rm -f -- "$destination"
+                printf '%s\n' "$destination" >> "$removed"
+                printf 'removed %s\n' "$destination"
+            elif path_exists "$destination"; then
+                printf 'preserved locally modified %s\n' "$destination"
+            fi
+        done < "$work/state/files.$id"
+    fi
 
-    if has_local_changes and update_available:
-        return "modified; update available", details
-    if has_local_changes:
-        return "modified", details
-    if update_available:
-        return "update available", details
-    return "installed", details
+    backup=$(state_backup "$id")
+    : > "$work/restored"
+    # Restore in a subshell: the helper reuses scratch variables, and the
+    # restored list is written to $work/restored on disk.
+    ( restore_backup "${backup:+$backup/backup.json}" 0 )
+    while IFS= read -r destination; do
+        printf 'restored %s\n' "$destination"
+    done < "$work/restored"
 
+    state_remove_component "$id"
+    save_state
+    if [ -s "$removed" ] || [ -s "$work/restored" ]; then
+        run_reload "$id"
+    fi
+}
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description=__doc__)
-    subparsers = parser.add_subparsers(dest="command", required=True)
-    subparsers.add_parser("list", help="list available presets")
+usage() {
+    cat <<'EOF'
+usage: ateria-config <command> [component] [options]
 
-    status = subparsers.add_parser("status", help="show preset state")
-    status.add_argument("component", nargs="?")
+commands:
+  list                     list available presets
+  status [component]       show preset state
+  install <component>      install a preset (--yes, --force)
+  update [component]       update installed presets
+  uninstall <component>    remove a preset (--yes)
+EOF
+}
 
-    install = subparsers.add_parser("install", help="install a preset")
-    install.add_argument("component")
-    install.add_argument("--yes", action="store_true", help="confirm replacement without prompting")
-    install.add_argument("--force", action="store_true", help="install even when the application is not detected")
+# Argument errors keep the exit status and message shape the previous
+# argparse-based interface produced.
+usage_fail() {
+    printf 'usage: %s [-h] {list,status,install,update,uninstall} ...\n' \
+        "$PROGRAM" >&2
+    printf '%s: error: %s\n' "$PROGRAM" "$*" >&2
+    exit 2
+}
 
-    update = subparsers.add_parser("update", help="update installed presets")
-    update.add_argument("component", nargs="?")
+main() {
+    read_manifest
+    prepare_files
+    state_load
 
-    uninstall = subparsers.add_parser("uninstall", help="remove a preset")
-    uninstall.add_argument("component")
-    uninstall.add_argument("--yes", action="store_true", help="confirm removal without prompting")
-    return parser
+    action=
+    component=
+    assume_yes=0
+    force=0
+    while [ "$#" -gt 0 ]; do
+        case $1 in
+            --yes) assume_yes=1 ;;
+            --force) force=1 ;;
+            -h|--help) usage; return 0 ;;
+            -*) usage_fail "unrecognized arguments: $1" ;;
+            *)
+                if [ -z "$action" ]; then
+                    action=$1
+                elif [ -z "$component" ]; then
+                    component=$1
+                else
+                    usage_fail "unrecognized arguments: $1"
+                fi
+                ;;
+        esac
+        shift
+    done
 
+    if [ -z "$action" ]; then
+        usage_fail "the following arguments are required: command"
+    fi
 
-def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
-    paths = runtime_paths()
-    components = load_components(source_root(), paths)
-    state = load_state(paths)
+    case $action in
+        list)
+            [ -z "$component" ] || usage_fail "unrecognized arguments: $component"
+            list_components
+            ;;
+        status)
+            show_status "$component"
+            ;;
+        install)
+            [ -n "$component" ] \
+                || usage_fail "the following arguments are required: component"
+            require_component "$component"
+            install_component "$component" "$assume_yes" "$force"
+            ;;
+        update)
+            if [ -n "$component" ]; then
+                require_component "$component"
+                update_component "$component"
+            else
+                selected=$work/update.selected
+                : > "$selected"
+                while IFS= read -r id; do
+                    if state_has_component "$id"; then
+                        printf '%s\n' "$id" >> "$selected"
+                    fi
+                done < "$work/order"
+                if [ ! -s "$selected" ]; then
+                    printf 'no presets are installed\n'
+                fi
+                while IFS= read -r id; do
+                    update_component "$id"
+                done < "$selected"
+            fi
+            ;;
+        uninstall)
+            [ -n "$component" ] \
+                || usage_fail "the following arguments are required: component"
+            require_component "$component"
+            uninstall_component "$component" "$assume_yes"
+            ;;
+        *)
+            usage_fail "argument command: invalid choice: '$action' (choose from 'list', 'status', 'install', 'update', 'uninstall')"
+            ;;
+    esac
+}
 
-    if args.command == "list":
-        for component in components.values():
-            status, _ = component_status(component, state)
-            availability = "available" if available(component) else "not detected"
-            marker = "default" if component.default else "optional"
-            print(f"{component.component_id:12} {availability:12} {status:24} {marker}  {component.description}")
-        return 0
-
-    if args.command == "status":
-        selected = [require_component(components, args.component)] if args.component else list(components.values())
-        for component in selected:
-            status, details = component_status(component, state)
-            print(f"{component.component_id}: {status}")
-            for detail in details:
-                print(f"  {detail}")
-        return 0
-
-    if args.command == "install":
-        install_component(require_component(components, args.component), paths, state, args.yes, args.force)
-        return 0
-
-    if args.command == "update":
-        selected = [require_component(components, args.component)] if args.component else [
-            component for component in components.values() if component.component_id in state["components"]
-        ]
-        if not selected:
-            print("no presets are installed")
-        for component in selected:
-            update_component(component, paths, state)
-        return 0
-
-    if args.command == "uninstall":
-        uninstall_component(require_component(components, args.component), paths, state, args.yes)
-        return 0
-
-    raise ConfigError(f"unhandled command: {args.command}")
-
-
-if __name__ == "__main__":
-    try:
-        raise SystemExit(main())
-    except (ConfigError, OSError) as error:
-        print(f"ateria-config: {error}", file=sys.stderr)
-        raise SystemExit(1)
+main "$@"

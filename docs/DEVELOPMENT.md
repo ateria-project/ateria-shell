@@ -45,7 +45,7 @@ Build the native modules before running the QML tests. `tests/run.sh` adds `.bui
 | Environment helper | `sh tests/test_ateria_env.sh` | Tests the GPU and EGL selection. |
 | Runtime helper | `sh tests/test_ateria_runtime.sh` | Tests the runtime check and relaunch logic. |
 | Lock guardian | `sh tests/test_lock_guardian.sh` | Tests the lock recovery helper. |
-| Config manager | `python3 tests/test_config_manager.py` | Requires Python 3.11 or newer. |
+| Config manager | `sh tests/test_config_manager.sh` | Exercises the preset manager and the Matugen launcher. |
 
 If `qmltestrunner` is not on your `PATH`, set `QMLTESTRUNNER` to the Qt 6 binary. The Qt 5 version is not compatible.
 
