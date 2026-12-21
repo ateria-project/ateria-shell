@@ -32,7 +32,7 @@ Modules are installed under `~/.local/share/ateria/qml` by default. Set `ATERIA_
 ./tools/ateria-shell
 ```
 
-This builds the native modules, installs them and starts Quickshell. Run it from a terminal while developing so startup errors are visible.
+This builds the native modules, installs them and starts Quickshell. Run it from a terminal while developing so startup errors are visible; add `-d` to detach it and run in the background instead.
 
 ## Tests
 

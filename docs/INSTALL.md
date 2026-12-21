@@ -106,17 +106,17 @@ This replaces an existing symlink at that path. If `~/.config/quickshell/default
 ### 3. Start the shell
 
 ```sh
-./tools/ateria-shell
+./tools/ateria-shell -d
 ```
 
-The launcher builds the native modules, installs them under `~/.local/share/ateria/qml`, and starts Quickshell. You can run it again later to rebuild after an update.
+The launcher builds the native modules, installs them under `~/.local/share/ateria/qml`, and starts Quickshell detached from the terminal (`-d`). Drop `-d` if you want startup logs in the foreground. You can run it again later to rebuild after an update.
 
 ## Update
 
 ```sh
 cd ~/Projects/ateria-shell
 git pull
-./tools/ateria-shell
+./tools/ateria-shell -d
 ```
 
 Application presets are updated separately:
