@@ -8,7 +8,6 @@
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QDBusServiceWatcher>
-#include <QRegularExpression>
 #include <QTimer>
 
 #include <algorithm>
@@ -362,8 +361,11 @@ public:
             arguments.append(value);
             break;
         case ReplyKind::Passkey: {
-            static const QRegularExpression digits(QStringLiteral("^[0-9]{1,6}$"));
-            if (!digits.match(value).hasMatch()) {
+            const bool valid = !value.isEmpty() && value.size() <= 6
+                && std::all_of(value.cbegin(), value.cend(), [](QChar ch) {
+                    return ch >= u'0' && ch <= u'9';
+                });
+            if (!valid) {
                 finishPending(QString::fromLatin1(RejectedError),
                               QCoreApplication::translate("BluetoothAgent",
                                                           "The passkey must contain up to six digits."));

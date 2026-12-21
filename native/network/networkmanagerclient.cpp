@@ -24,6 +24,12 @@ NetworkManagerClient::NetworkManagerClient(QObject *parent)
 
 NetworkManagerClient::~NetworkManagerClient()
 {
+    if (m_cancellable) {
+        g_cancellable_cancel(m_cancellable);
+        g_object_unref(m_cancellable);
+        m_cancellable = nullptr;
+    }
+
     clearObjectSignals();
     for (const auto &[object, handler] : std::as_const(m_clientSignalHandlers))
         g_signal_handler_disconnect(object, handler);
@@ -55,17 +61,30 @@ void NetworkManagerClient::initialize()
     if (m_client || m_initializing)
         return;
     m_initializing = true;
-    nm_client_new_async(nullptr, &NetworkManagerClient::handleReady, this);
+    if (m_cancellable)
+        g_object_unref(m_cancellable);
+    m_cancellable = g_cancellable_new();
+    nm_client_new_async(m_cancellable, &NetworkManagerClient::handleReady, this);
 }
 
 void NetworkManagerClient::handleReady(GObject *source, GAsyncResult *result, gpointer userData)
 {
     Q_UNUSED(source)
-    auto *self = static_cast<NetworkManagerClient *>(userData);
-
     GError *error = nullptr;
     NMClient *client = nm_client_new_finish(result, &error);
+    if (g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
+        g_clear_error(&error);
+        if (client)
+            g_object_unref(client);
+        return;
+    }
+
+    auto *self = static_cast<NetworkManagerClient *>(userData);
     self->m_initializing = false;
+    if (self->m_cancellable) {
+        g_object_unref(self->m_cancellable);
+        self->m_cancellable = nullptr;
+    }
 
     if (!client) {
         self->setLastError(errorMessage(error, QStringLiteral("The Wi-Fi service could not be started.")));

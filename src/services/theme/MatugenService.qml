@@ -4,6 +4,7 @@ import QtQuick
 import QtCore
 import Quickshell
 import Quickshell.Io
+import Ateria.Files
 import Ateria.Wallpaper
 import qs.src.core.settings
 import qs.src.services.wallpaper
@@ -53,6 +54,7 @@ QtObject {
     property string cachedScheme: ""
     property bool pending: false
     property int requestCounter: 0
+    property int _retryAttempts: 0
     property string requestId: ""
     property string lastError: ""
 
@@ -100,6 +102,8 @@ QtObject {
     }
 
     function saveCache(light, dark) {
+        if (!Files.mkpath(root.stateDirectory))
+            return;
         cacheView.setText(JSON.stringify({
             "version": 1,
             "source": root.source,
@@ -127,11 +131,17 @@ QtObject {
             return;
         }
         if (root.imagePath.length === 0) {
-            // A video thumbnail may still be generating.
-            retryTimer.restart();
+            // A video thumbnail may still be generating; back off and stop
+            // retrying if it never arrives.
+            if (root._retryAttempts < 6) {
+                root._retryAttempts += 1;
+                retryTimer.interval = Math.min(30000, 1500 * Math.pow(2, root._retryAttempts - 1));
+                retryTimer.restart();
+            }
             return;
         }
 
+        root._retryAttempts = 0;
         root.pending = false;
         root.requestId = "palette-" + (++root.requestCounter);
         root.lastError = "";
@@ -189,20 +199,16 @@ QtObject {
         }
     }
 
-    property Connections settingsConnections: Connections {
-        target: SettingsStore
-        function onValueChanged(namespace, key) {
-            if (namespace === "appearance" && key === "paletteStyle")
-                root.request();
-        }
-    }
-
     onSourceChanged: {
         root.cacheApplied = false;
+        root._retryAttempts = 0;
+        retryTimer.stop();
         root.request();
     }
     onSchemeTypeChanged: {
         root.cacheApplied = false;
+        root._retryAttempts = 0;
+        retryTimer.stop();
         root.request();
     }
 

@@ -20,19 +20,20 @@ resolve_qml_install_dir() {
 
 module_build_signature() {
     install_dir=$1
-    {
-        printf '%s\n' "$install_dir"
-        sha256sum "$source_root/native/cmake/AteriaQmlInstall.cmake"
-        for module_spec in $module_specs; do
-            module_name=${module_spec%%:*}
-            target_name=${module_spec#*:}
-            sha256sum \
-                "$native_build_dir/$target_name/libateria_$target_name.so" \
-                "$native_build_dir/qml/Ateria/$module_name/libateria_${target_name}plugin.so" \
-                "$native_build_dir/qml/Ateria/$module_name/qmldir"
-        done
-        { [ ! -f "$lock_guard_binary" ] || sha256sum "$lock_guard_binary"; } 2>/dev/null || true
-    } | sha256sum | awk '{print $1}'
+    set -- "$source_root/native/cmake/AteriaQmlInstall.cmake"
+    for module_spec in $module_specs; do
+        module_name=${module_spec%%:*}
+        target_name=${module_spec#*:}
+        set -- "$@" \
+            "$native_build_dir/$target_name/libateria_$target_name.so" \
+            "$native_build_dir/qml/Ateria/$module_name/libateria_${target_name}plugin.so" \
+            "$native_build_dir/qml/Ateria/$module_name/qmldir"
+    done
+    if [ -f "$lock_guard_binary" ]; then
+        set -- "$@" "$lock_guard_binary"
+    fi
+    _sig_line=$( { printf '%s\n' "$install_dir"; sha256sum "$@"; } | sha256sum )
+    printf '%s\n' "${_sig_line%% *}"
 }
 
 modules_are_installed() {
@@ -40,8 +41,11 @@ modules_are_installed() {
     signature=$2
     install_stamp="$native_build_dir/.ateria-native-install"
 
-    if [ ! -f "$install_stamp" ] \
-        || [ "$(sed -n '1p' "$install_stamp")" != "$signature" ]; then
+    if [ ! -f "$install_stamp" ]; then
+        return 1
+    fi
+    IFS= read -r _saved_sig < "$install_stamp" || return 1
+    if [ "$_saved_sig" != "$signature" ]; then
         return 1
     fi
 

@@ -485,15 +485,18 @@ PanelWindow {
         }
 
         // Blurred wallpaper while editing, then a plain dim on top. No color
-        // transform is applied: the blur averages, the scrim darkens.
+        // transform is applied: the blur averages, the scrim darkens. Clear
+        // the decoded texture when not editing so idle desktops pay no VRAM.
         Image {
             id: backdrop
 
             anchors.fill: parent
-            source: root.backdropSource
+            source: (root.editing || opacity > 0.01) ? root.backdropSource : ""
+            sourceSize.width: Math.max(1, Math.round(parent.width * 0.5))
+            sourceSize.height: Math.max(1, Math.round(parent.height * 0.5))
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
-            cache: true
+            cache: false
             opacity: root.editing ? 1 : 0
             layer.enabled: backdrop.opacity > 0.01
             layer.effect: MultiEffect {

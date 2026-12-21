@@ -58,6 +58,7 @@ private:
     void setLastError(const QString &message);
 
     NMClient *m_client = nullptr;
+    GCancellable *m_cancellable = nullptr;
     bool m_initializing = false;
     QString m_lastError;
     QList<QPair<GObject *, gulong>> m_clientSignalHandlers;

@@ -420,17 +420,17 @@ Singleton {
         return Math.round(device.battery * 100);
     }
 
+    readonly property var _serviceNames: ({
+        "0000110a-0000-1000-8000-00805f9b34fb": "audio source",
+        "0000110b-0000-1000-8000-00805f9b34fb": "audio playback",
+        "0000110c-0000-1000-8000-00805f9b34fb": "media controls",
+        "00001124-0000-1000-8000-00805f9b34fb": "input controls",
+        "0000112f-0000-1000-8000-00805f9b34fb": "phone book access",
+        "00001132-0000-1000-8000-00805f9b34fb": "message access"
+    })
+
     function serviceName(uuid: string): string {
-        const normalized = uuid.toLowerCase();
-        const names = {
-            "0000110a-0000-1000-8000-00805f9b34fb": "audio source",
-            "0000110b-0000-1000-8000-00805f9b34fb": "audio playback",
-            "0000110c-0000-1000-8000-00805f9b34fb": "media controls",
-            "00001124-0000-1000-8000-00805f9b34fb": "input controls",
-            "0000112f-0000-1000-8000-00805f9b34fb": "phone book access",
-            "00001132-0000-1000-8000-00805f9b34fb": "message access"
-        };
-        return names[normalized] ?? "a Bluetooth service";
+        return root._serviceNames[uuid.toLowerCase()] ?? "a Bluetooth service";
     }
 
     Timer {

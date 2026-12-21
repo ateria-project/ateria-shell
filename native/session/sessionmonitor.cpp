@@ -91,8 +91,10 @@ bool SessionMonitor::initialize()
                 initialize();
         });
         connect(m_watcher, &QDBusServiceWatcher::serviceUnregistered, this, [this] {
-            m_sessionPath.clear();
+            ++m_resolveGeneration;
+            m_resolving = false;
             disconnectSessionSignals();
+            m_sessionPath.clear();
             setAvailable(false);
             setError(QStringLiteral("systemd-logind disconnected."));
         });
@@ -161,6 +163,7 @@ void SessionMonitor::resolveSession()
         return;
 
     m_resolving = true;
+    const quint64 generation = ++m_resolveGeneration;
     disconnectSessionSignals();
     m_sessionPath.clear();
 
@@ -185,8 +188,10 @@ void SessionMonitor::resolveSession()
     auto *watcher = new QDBusPendingCallWatcher(
         QDBusConnection::systemBus().asyncCall(message), this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this,
-            [this](QDBusPendingCallWatcher *call) {
+            [this, generation](QDBusPendingCallWatcher *call) {
                 call->deleteLater();
+                if (generation != m_resolveGeneration)
+                    return;
                 m_resolving = false;
 
                 const QDBusPendingReply<QDBusObjectPath> reply = *call;

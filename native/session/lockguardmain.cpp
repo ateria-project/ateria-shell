@@ -168,7 +168,7 @@ int main(int argc, char *argv[])
     const int timeoutMs = qBound(3000, timeoutOk ? requestedTimeout : 15000, 120000);
     const QString locker = resolveLocker(parser.value(lockerOption));
 
-    if (!pidOk || token.isEmpty()) {
+    if (!pidOk || shellPid <= 0 || token.isEmpty()) {
         logLine(QStringLiteral("invalid guardian arguments"));
         return 1;
     }

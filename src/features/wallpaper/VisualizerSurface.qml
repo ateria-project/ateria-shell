@@ -170,8 +170,10 @@ PanelWindow {
             width: root.screenWidth
             height: root.screenHeight
             y: -(root.screenHeight - root.height)
-            source: root.currentFillUrl
-            sourceSize: Qt.size(root.screenWidth, root.screenHeight)
+            source: root.fillReady ? root.currentFillUrl : ""
+            // Immediately downsampled to 0.4x and blurred by AudioVisualizer.
+            sourceSize: Qt.size(Math.max(1, Math.round(root.screenWidth * 0.5)),
+                                Math.max(1, Math.round(root.screenHeight * 0.5)))
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             cache: false

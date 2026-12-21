@@ -260,6 +260,9 @@ QtObject {
         }
 
         const key = root.cacheKey(country, year);
+        const cacheKeys = Object.keys(root._payloadCache);
+        if (cacheKeys.length >= 6 && !Object.prototype.hasOwnProperty.call(root._payloadCache, key))
+            delete root._payloadCache[cacheKeys[0]];
         root._payloadCache[key] = {
             "payload": stored.payload,
             "fetchedAt": Number(stored.fetchedAt) || 0
@@ -292,7 +295,8 @@ QtObject {
             return;
         const previousYear = root.loadedYear;
         root.clearData("");
-        root.ensureYear(previousYear > 0 ? previousYear : new Date().getFullYear());
+        if (previousYear > 0)
+            root.ensureYear(previousYear);
     }
 
     onIncludeBankHolidaysChanged: {
@@ -326,6 +330,9 @@ QtObject {
         preload: false
         watchChanges: false
         printErrors: false
+
+        onSaveFailed: error => console.warn("CalendarHolidayService: could not save holiday cache:",
+                                             FileViewError.toString(error))
     }
 
     property Timer requestWatchdog: Timer {

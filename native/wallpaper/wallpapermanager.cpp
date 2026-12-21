@@ -390,61 +390,56 @@ public:
 
     void processNextScanSource()
     {
-        if (!scanActive)
-            return;
-        // Do not spend time probing the rest of a snapshot that has already
-        // been superseded. finishScan() preserves metadata discovered so far
-        // and immediately starts the current request.
-        if (pendingRequest) {
-            finishScan();
-            return;
-        }
-        if (scanIndex >= scanRequest.sources.size()) {
-            finishScan();
-            return;
-        }
+        while (scanActive) {
+            // Do not spend time probing the rest of a snapshot that has already
+            // been superseded. finishScan() preserves metadata discovered so far
+            // and immediately starts the current request.
+            if (pendingRequest || scanIndex >= scanRequest.sources.size()) {
+                finishScan();
+                return;
+            }
 
-        const QString source = scanRequest.sources.at(scanIndex);
-        const QString path = WallpaperManager::localPath(source);
-        const QFileInfo info(path);
-        const QJsonObject stored = previousManifestEntries.value(path).toObject();
-        if (!info.isFile()) {
-            Entry entry;
-            entry.source = source;
-            entry.localPath = path;
-            entry.status = QStringLiteral("invalid");
-            entry.error = QCoreApplication::translate("WallpaperManager", "The wallpaper video no longer exists.");
-            scanEntries.insert(source, entry);
-            ++scanIndex;
-            processNextScanSource();
+            const QString source = scanRequest.sources.at(scanIndex);
+            const QString path = WallpaperManager::localPath(source);
+            const QFileInfo info(path);
+            const QJsonObject stored = previousManifestEntries.value(path).toObject();
+            if (!info.isFile()) {
+                Entry entry;
+                entry.source = source;
+                entry.localPath = path;
+                entry.status = QStringLiteral("invalid");
+                entry.error = QCoreApplication::translate("WallpaperManager", "The wallpaper video no longer exists.");
+                scanEntries.insert(source, entry);
+                ++scanIndex;
+                continue;
+            }
+
+            const std::optional<Entry> cachedMetadata = entryFromManifest(source, info, stored);
+            if (cachedMetadata) {
+                finishScannedSource(*cachedMetadata, stored, false);
+                continue;
+            }
+
+            const QString ffprobe = QStandardPaths::findExecutable(QStringLiteral("ffprobe"));
+            if (ffprobe.isEmpty()) {
+                Entry entry;
+                entry.source = source;
+                entry.localPath = path;
+                entry.status = QStringLiteral("invalid");
+                entry.error = QCoreApplication::translate("WallpaperManager", "FFmpeg video support is not installed.");
+                scanEntries.insert(source, entry);
+                ++scanIndex;
+                continue;
+            }
+
+            activeProbeSource = source;
+            job = Job::ProbeSource;
+            startCommand(ffprobe, WallpaperProcessCommands::probeArguments(path), true);
             return;
         }
-
-        const std::optional<Entry> cachedMetadata = entryFromManifest(source, info, stored);
-        if (cachedMetadata) {
-            finishScannedSource(*cachedMetadata, stored);
-            return;
-        }
-
-        const QString ffprobe = QStandardPaths::findExecutable(QStringLiteral("ffprobe"));
-        if (ffprobe.isEmpty()) {
-            Entry entry;
-            entry.source = source;
-            entry.localPath = path;
-            entry.status = QStringLiteral("invalid");
-            entry.error = QCoreApplication::translate("WallpaperManager", "FFmpeg video support is not installed.");
-            scanEntries.insert(source, entry);
-            ++scanIndex;
-            processNextScanSource();
-            return;
-        }
-
-        activeProbeSource = source;
-        job = Job::ProbeSource;
-        startCommand(ffprobe, WallpaperProcessCommands::probeArguments(path), true);
     }
 
-    void finishScannedSource(Entry entry, const QJsonObject &stored)
+    void finishScannedSource(Entry entry, const QJsonObject &stored, bool advance = true)
     {
         const WallpaperScanPlan plan = WallpaperScanPlanner::plan(entry,
                                                                   scanRequest.width,
@@ -461,7 +456,8 @@ public:
         newManifestEntries.insert(planned.localPath, storedEntry(planned));
         scanEntries.insert(planned.source, planned);
         ++scanIndex;
-        processNextScanSource();
+        if (advance)
+            processNextScanSource();
     }
 
     void failScannedSource(const QString &message)
@@ -757,13 +753,17 @@ public:
     void handleTimedOutJob(Job timedOut)
     {
         switch (timedOut) {
-        case Job::DetectHardware:
+        case Job::DetectHardware: {
+            const bool hadHardware = hardwareAvailable;
             hardwareChecked = true;
             hardwareAvailable = false;
-            emit q->hardwareAvailableChanged();
-            emit q->canTranscodeChanged();
+            if (hadHardware) {
+                emit q->hardwareAvailableChanged();
+                emit q->canTranscodeChanged();
+            }
             continueScanAfterDetection();
             break;
+        }
         case Job::ProbeSource:
             failScannedSource(QCoreApplication::translate("WallpaperManager",
                                                           "Video inspection timed out."));

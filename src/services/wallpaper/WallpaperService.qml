@@ -331,6 +331,8 @@ QtObject {
         function onValueChanged(namespace, key) {
             if (namespace !== "wallpaper")
                 return;
+            if (key !== "selectedFile" && key !== "folder")
+                return;
             root.prepareCurrentImage();
             root.scheduleVideoReconcile();
         }

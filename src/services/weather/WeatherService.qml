@@ -581,7 +581,7 @@ QtObject {
         // cap stays short enough that weather also recovers if the shell never
         // sees a NetworkManager connectivity event.
         root.retryTimer.interval = root.retryDelayMinutes * 60000;
-        root.retryDelayMinutes = Math.min(5, root.retryDelayMinutes * 2);
+        root.retryDelayMinutes = Math.min(Math.max(5, WeatherSettings.refreshMinutes), root.retryDelayMinutes * 2);
         root.retryTimer.restart();
     }
 
@@ -640,6 +640,7 @@ QtObject {
             root.hasCoordinates = false;
             root.resolvedLocation = "";
             root.resolvedLocationName = "";
+            root.resolvedCountryCode = "";
             root.resolvedFor = "";
             root.autoResolvedAt = 0;
             root.refreshDebounce.stop();

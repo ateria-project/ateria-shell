@@ -566,6 +566,11 @@ void WifiManager::refreshNetworks(NMDeviceWifi *device)
         return active ? fromCString(nm_active_connection_get_uuid(active)) : QString();
     }();
 
+    const QString activeId = activeAccessPoint
+        ? networkId(nm_access_point_get_ssid(activeAccessPoint),
+                    securityForAccessPoint(activeAccessPoint))
+        : QString();
+
     for (WifiNetworkEntry &entry : entries) {
         NMRemoteConnection *selectedConnection = nullptr;
         if (entry.accessPoint && connections) {
@@ -593,8 +598,6 @@ void WifiManager::refreshNetworks(NMDeviceWifi *device)
         }
 
         if (activeAccessPoint) {
-            const QString activeId = networkId(nm_access_point_get_ssid(activeAccessPoint),
-                                               securityForAccessPoint(activeAccessPoint));
             entry.connected = deviceState == NM_DEVICE_STATE_ACTIVATED && entry.id == activeId;
             entry.connecting = deviceIsConnecting(deviceState) && entry.id == activeId;
         }
@@ -1171,7 +1174,7 @@ bool WifiManager::setAutoconnect(const QString &networkIdValue, bool enabled)
     auto *updatedSetting = nm_connection_get_setting_connection(updated);
     if (!updatedSetting) {
         g_object_unref(updated);
-        setLastError(tr("The saved Wi-Fi settings are invalid."));
+        failOperation(tr("The saved Wi-Fi settings are invalid."));
         return false;
     }
     g_object_set(G_OBJECT(updatedSetting), NM_SETTING_CONNECTION_AUTOCONNECT, enabled, nullptr);

@@ -14,19 +14,9 @@ Item {
     property color color: "#605790"
     property alias strokeWidth: shapePath.strokeWidth
     property bool constantlyRotate: false
-    property real shapeRotation: 0
 
     implicitWidth: implicitSize
     implicitHeight: implicitSize
-
-    NumberAnimation on shapeRotation {
-        running: root.constantlyRotate
-        loops: Animation.Infinite
-        from: 0
-        to: 360
-        duration: 120000
-        easing.type: Easing.Linear
-    }
 
     Behavior on sides {
         NumberAnimation {
@@ -45,7 +35,7 @@ Item {
             id: shapePath
             strokeWidth: 0
             fillColor: root.color
-            pathHints: ShapePath.PathSolid & ShapePath.PathNonIntersecting
+            pathHints: ShapePath.PathSolid | ShapePath.PathNonIntersecting
 
             PathPolyline {
                 property var pointsList: {
@@ -56,7 +46,7 @@ Item {
                     const radius = root.implicitSize / 2 - root.amplitude;
                     for (let index = 0; index <= steps; index++) {
                         const angle = (index / steps) * 2 * Math.PI;
-                        const rotatedAngle = angle * root.sides + Math.PI / 2 + (root.shapeRotation * root.constantlyRotate);
+                        const rotatedAngle = angle * root.sides + Math.PI / 2;
                         const wave = Math.sin(rotatedAngle) * root.amplitude;
                         points.push(Qt.point(Math.cos(angle) * (radius + wave) + centerX,
                             Math.sin(angle) * (radius + wave) + centerY));

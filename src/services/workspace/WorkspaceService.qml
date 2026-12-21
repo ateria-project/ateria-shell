@@ -147,6 +147,33 @@ QtObject {
         };
     }
 
+    function pairEqual(first, second): bool {
+        if (first === second)
+            return true;
+        if (!Array.isArray(first) || !Array.isArray(second) || first.length !== second.length)
+            return false;
+        for (let i = 0; i < first.length; ++i) {
+            if (first[i] !== second[i])
+                return false;
+        }
+        return true;
+    }
+
+    function workspaceEqual(first, second): bool {
+        if (first === second)
+            return true;
+        if (!first || !second)
+            return false;
+        return first.id === second.id
+            && first.index === second.index
+            && first.name === second.name
+            && first.output === second.output
+            && first.active === second.active
+            && first.focused === second.focused
+            && first.urgent === second.urgent
+            && first.activeWindowId === second.activeWindowId;
+    }
+
     function layoutWindowEqual(first, second): bool {
         if (!first || !second)
             return first === second;
@@ -154,8 +181,8 @@ QtObject {
             && (first.workspaceId === null) === (second.workspaceId === null)
             && Number(first.workspaceId) === Number(second.workspaceId)
             && Boolean(first.floating) === Boolean(second.floating)
-            && JSON.stringify(first.layoutPosition) === JSON.stringify(second.layoutPosition)
-            && JSON.stringify(first.tileSize) === JSON.stringify(second.tileSize);
+            && root.pairEqual(first.layoutPosition, second.layoutPosition)
+            && root.pairEqual(first.tileSize, second.tileSize);
     }
 
     function detailWindowEqual(first, second): bool {
@@ -176,8 +203,8 @@ QtObject {
             && first.focused === second.focused
             && first.floating === second.floating
             && first.urgent === second.urgent
-            && JSON.stringify(first.layoutPosition) === JSON.stringify(second.layoutPosition)
-            && JSON.stringify(first.tileSize) === JSON.stringify(second.tileSize);
+            && root.pairEqual(first.layoutPosition, second.layoutPosition)
+            && root.pairEqual(first.tileSize, second.tileSize);
     }
 
     function layoutWindowsEqual(first, second): bool {
@@ -229,8 +256,17 @@ QtObject {
                 next.push(workspace);
         }
         next.sort((a, b) => a.output === b.output ? a.index - b.index : a.output.localeCompare(b.output));
-        if (JSON.stringify(root.workspaces) === JSON.stringify(next))
-            return;
+        if (next.length === root.workspaces.length) {
+            let same = true;
+            for (let i = 0; i < next.length; ++i) {
+                if (!root.workspaceEqual(root.workspaces[i], next[i])) {
+                    same = false;
+                    break;
+                }
+            }
+            if (same)
+                return;
+        }
         root.workspaces = next;
         root.workspaceRevision += 1;
     }
@@ -251,7 +287,7 @@ QtObject {
             if (workspace.id !== id)
                 return workspace;
             const updated = Object.assign({}, workspace, changes);
-            if (JSON.stringify(updated) === JSON.stringify(workspace))
+            if (root.workspaceEqual(updated, workspace))
                 return workspace;
             changed = true;
             return updated;
@@ -264,8 +300,9 @@ QtObject {
 
     function activateWorkspace(id, focused) {
         let changed = false;
+        const targetOutput = root.workspaceOutput(id);
         const next = root.workspaces.map(workspace => {
-            const active = workspace.output === root.workspaceOutput(id)
+            const active = workspace.output === targetOutput
                 ? workspace.id === id
                 : workspace.active;
             const isFocused = focused ? workspace.id === id : workspace.focused;
@@ -388,8 +425,8 @@ QtObject {
             const layout = change[1] ?? {};
             const layoutPosition = layout.pos_in_scrolling_layout ?? null;
             const tileSize = layout.tile_size ?? null;
-            if (JSON.stringify(windowData.layoutPosition) === JSON.stringify(layoutPosition)
-                    && JSON.stringify(windowData.tileSize) === JSON.stringify(tileSize))
+            if (root.pairEqual(windowData.layoutPosition, layoutPosition)
+                    && root.pairEqual(windowData.tileSize, tileSize))
                 continue;
 
             if (nextWindows === null) {
@@ -411,11 +448,16 @@ QtObject {
     }
 
     function focusWindowState(id) {
+        const targetId = id !== null ? Number(id) : null;
+        let changed = false;
         const next = root.windows.map(window => {
-            const focused = id !== null && window.id === Number(id);
-            return window.focused === focused ? window : Object.assign({}, window, { "focused": focused });
+            const focused = targetId !== null && window.id === targetId;
+            if (window.focused === focused)
+                return window;
+            changed = true;
+            return Object.assign({}, window, { "focused": focused });
         });
-        if (JSON.stringify(next) === JSON.stringify(root.windows))
+        if (!changed)
             return;
 
         root.windows = next;

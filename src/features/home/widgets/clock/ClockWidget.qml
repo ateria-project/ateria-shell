@@ -63,13 +63,36 @@ Item {
         return Theme.colors[root.colorRoleAliases[roleName] ?? roleName] ?? Theme.colors.onSurface;
     }
 
+    readonly property bool needsSecondPrecision: root.clockStyle === "cookie"
+        && ClockConfig.bool(root.config, "secondPrecision", false)
     property date now: new Date()
 
+    function nextTickInterval(): int {
+        if (root.needsSecondPrecision)
+            return 1000;
+        const current = new Date();
+        return Math.max(1000, (60 - current.getSeconds()) * 1000 - current.getMilliseconds());
+    }
+
     Timer {
-        interval: 1000
-        repeat: true
+        id: clockTimer
+
+        interval: root.nextTickInterval()
+        repeat: root.needsSecondPrecision
         running: true
-        onTriggered: root.now = new Date()
+        onTriggered: {
+            root.now = new Date();
+            if (!root.needsSecondPrecision) {
+                clockTimer.interval = root.nextTickInterval();
+                clockTimer.restart();
+            }
+        }
+    }
+
+    onNeedsSecondPrecisionChanged: {
+        root.now = new Date();
+        clockTimer.interval = root.nextTickInterval();
+        clockTimer.restart();
     }
 
     Loader {

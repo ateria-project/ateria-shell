@@ -156,7 +156,13 @@ Singleton {
 
     function sync(): void {
         if (root.activeSurfaces <= 0) {
-            root.stopCava();
+            retryTimer.stop();
+            configDebounce.stop();
+            if (cavaProcess.running && !root._cavaStopping) {
+                root._expectedStop = true;
+                root._cavaStopping = true;
+                cavaProcess.running = false;
+            }
             return;
         }
 
@@ -170,6 +176,11 @@ Singleton {
             return;
         }
 
+        if (root._readyToWrite && !root._configReady && !root._configWriting) {
+            root.writeConfig();
+            return;
+        }
+
         if (!root.failed && root._configReady && !root._cavaStopping && !cavaProcess.running)
             cavaProcess.running = true;
     }
@@ -180,7 +191,8 @@ Singleton {
 
     Component.onCompleted: {
         root._readyToWrite = true;
-        root.writeConfig();
+        if (root.activeSurfaces > 0)
+            root.writeConfig();
     }
 
     // Coalesce slider changes into one write/restart.
@@ -240,9 +252,12 @@ Singleton {
 
         stdout: SplitParser {
             onRead: line => {
-                if (root.spectrum.consumeLine(line) && root._failureCount > 0) {
-                    root._failureCount = 0;
-                    retryTimer.stop();
+                if (root.spectrum.consumeLine(line)) {
+                    silenceWatchdog.restart();
+                    if (root._failureCount > 0) {
+                        root._failureCount = 0;
+                        retryTimer.stop();
+                    }
                 }
             }
         }
@@ -252,9 +267,11 @@ Singleton {
             root._cavaStopping = false;
             root.failed = false;
             root.spectrum.beginStream();
+            silenceWatchdog.restart();
         }
 
         onExited: (exitCode, exitStatus) => {
+            silenceWatchdog.stop();
             if (!root._expectedStop) {
                 root.failed = true;
                 root.spectrum.reset();
@@ -282,15 +299,16 @@ Singleton {
     }
 
     Timer {
-        interval: 3000
-        repeat: true
-        running: root.activeSurfaces > 0 && cavaProcess.running
+        id: silenceWatchdog
+
+        interval: 15000
+        repeat: false
 
         // PipeWire can suspend a capture stream across a lock or resume,
-        // leaving Cava alive but silent. The longer grace period also gives
-        // slow devices time to produce their first frame after a restart.
+        // leaving Cava alive but silent. Only wake if no valid frame arrives
+        // within the grace period.
         onTriggered: {
-            if (Date.now() - root.spectrum.lastFrameAt > 15000)
+            if (root.activeSurfaces > 0 && cavaProcess.running)
                 root.restart();
         }
     }

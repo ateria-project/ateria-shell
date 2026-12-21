@@ -2,6 +2,7 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
+import qs.src.app
 import qs.src.services.notifications
 
 Singleton {
@@ -401,10 +402,18 @@ Singleton {
         onTriggered: root.reconcileNotifications()
     }
 
+    readonly property bool relativeTimeActive: NotificationService.hasNotifications
+        && (SurfaceController.notificationsOpen || NotificationOverlayController.visibleRequested)
+
+    onRelativeTimeActiveChanged: {
+        if (root.relativeTimeActive)
+            root.clockRevision++;
+    }
+
     Timer {
         interval: 60000
         repeat: true
-        running: NotificationService.hasNotifications
+        running: root.relativeTimeActive
         onTriggered: root.clockRevision++
     }
 }

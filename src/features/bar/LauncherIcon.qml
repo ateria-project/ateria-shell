@@ -60,8 +60,8 @@ Item {
         sourceSize.width: root.iconSize * 2
         sourceSize.height: root.iconSize * 2
         fillMode: Image.PreserveAspectFit
+        asynchronous: true
         smooth: true
-        mipmap: true
         visible: status === Image.Ready
     }
 }

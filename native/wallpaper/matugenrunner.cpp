@@ -90,7 +90,7 @@ void MatugenRunner::collectStandardOutput()
         return;
 
     m_standardOutput.append(output);
-    emit outputAvailable(m_requestId, QString::fromUtf8(m_standardOutput));
+    emit outputAvailable(m_requestId, QString::fromUtf8(output));
 }
 
 void MatugenRunner::collectStandardError()
@@ -109,6 +109,8 @@ void MatugenRunner::finish(int exitCode)
     const QString requestId = m_requestId;
     const QString standardOutput = QString::fromUtf8(m_standardOutput);
     const QString standardError = QString::fromUtf8(m_standardError);
+    m_standardOutput.clear();
+    m_standardError.clear();
     m_active = false;
     m_requestId.clear();
     updateRunning();

@@ -45,8 +45,8 @@ QtObject {
         const result = TodoData.parse(text);
         root.list = result.items;
         if (result.corrupt) {
-            root.lastError = qsTr("Todo file was corrupt; starting empty");
-            root.save();
+            // Preserve the unreadable file on disk instead of wiping it.
+            root.lastError = qsTr("Todo file was corrupt; leaving it untouched until saved");
         }
     }
 
@@ -58,22 +58,21 @@ QtObject {
         return true;
     }
 
-    function markDone(index): bool {
+    function setDone(index, done): bool {
         if (index < 0 || index >= root.list.length)
             return false;
         const next = root.list.slice();
-        next[index] = Object.assign({}, next[index], { "done": true });
+        next[index] = Object.assign({}, next[index], { "done": Boolean(done) });
         root.setList(next);
         return true;
     }
 
+    function markDone(index): bool {
+        return root.setDone(index, true);
+    }
+
     function markUnfinished(index): bool {
-        if (index < 0 || index >= root.list.length)
-            return false;
-        const next = root.list.slice();
-        next[index] = Object.assign({}, next[index], { "done": false });
-        root.setList(next);
-        return true;
+        return root.setDone(index, false);
     }
 
     function toggleItem(index): bool {
@@ -113,5 +112,14 @@ QtObject {
 
     property FileView writer: FileView {
         path: ""
+        atomicWrites: true
+        preload: false
+        watchChanges: false
+        printErrors: false
+
+        onSaveFailed: error => {
+            root.lastError = qsTr("Could not save the todo list: ") + FileViewError.toString(error);
+            console.warn("TodoService:", root.lastError);
+        }
     }
 }

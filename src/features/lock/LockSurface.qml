@@ -116,8 +116,9 @@ Item {
             anchors.fill: parent
             visible: root.wallpaperSource.length > 0
             source: root.wallpaperSource
-            sourceSize.width: root.textureWidth
-            sourceSize.height: root.textureHeight
+            // Downsampled because the image is immediately blurred with blurMax: 80.
+            sourceSize.width: Math.max(1, Math.round(root.textureWidth * 0.5))
+            sourceSize.height: Math.max(1, Math.round(root.textureHeight * 0.5))
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             cache: true

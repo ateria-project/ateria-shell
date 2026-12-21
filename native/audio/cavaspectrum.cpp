@@ -27,12 +27,12 @@ qint64 CavaSpectrum::lastFrameAt() const
 
 bool CavaSpectrum::consumeLine(const QString &line)
 {
-    const QStringList fields = line.split(u';', Qt::SkipEmptyParts);
+    const auto fields = QStringView(line).split(u';', Qt::SkipEmptyParts);
     QVariantList frame;
     frame.reserve(fields.size());
     bool silent = true;
 
-    for (const QString &field : fields) {
+    for (const QStringView field : fields) {
         bool ok = false;
         const double raw = field.toDouble(&ok);
         double normalized = ok && std::isfinite(raw) ? raw / 1000.0 : 0.0;

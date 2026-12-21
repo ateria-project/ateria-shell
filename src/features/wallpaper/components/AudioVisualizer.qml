@@ -201,6 +201,8 @@ Item {
         }
         height: root.stripHeight
         layer.enabled: root.visible && root.hasFill
+        layer.textureSize: Qt.size(Math.max(1, Math.round(root.width * 0.4)),
+            Math.max(1, Math.round(root.stripHeight * 0.4)))
         z: 0
 
         Repeater {

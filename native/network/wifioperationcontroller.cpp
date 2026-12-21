@@ -125,6 +125,7 @@ void WifiOperationController::finish()
 
     const bool wasBusy = m_busy;
     const bool hadOperation = !m_currentOperation.isEmpty();
+    const bool hadPending = !m_pendingNetworkId.isEmpty() || !m_pendingSsid.isEmpty();
     m_busy = false;
     m_activationAccepted = false;
     m_currentOperation.clear();
@@ -136,7 +137,8 @@ void WifiOperationController::finish()
         emit busyChanged();
     if (hadOperation)
         emit currentOperationChanged();
-    emit pendingChanged();
+    if (hadPending)
+        emit pendingChanged();
 }
 
 void WifiOperationController::fail(const QString &message)

@@ -63,10 +63,20 @@ TransientPanelWindow {
     // exit transition from being relaid out underneath itself.
     onFullyClosed: navigationController.reset()
 
-    // Brightness polling is only useful while the panel is visible.
-    onOpenChanged: BrightnessService.setViewActive(root.open, root.screen)
-    Component.onCompleted: BrightnessService.setViewActive(root.open, root.screen)
-    Component.onDestruction: BrightnessService.setViewActive(false)
+    // Brightness polling and artwork palette extraction are only useful while
+    // the panel is visible.
+    onOpenChanged: {
+        BrightnessService.setViewActive(root.open, root.screen);
+        MediaPalette.setActive(root.open);
+    }
+    Component.onCompleted: {
+        BrightnessService.setViewActive(root.open, root.screen);
+        MediaPalette.setActive(root.open);
+    }
+    Component.onDestruction: {
+        BrightnessService.setViewActive(false);
+        MediaPalette.setActive(false);
+    }
 
     anchors {
         top: true

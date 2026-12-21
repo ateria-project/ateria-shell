@@ -11,6 +11,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
+#include <QSet>
 #include <QStandardPaths>
 
 namespace {
@@ -28,7 +29,7 @@ QByteArray hashOf(const QByteArray &data)
 // cliphist-based history displayed.
 QString textPreview(const QString &text)
 {
-    return text.simplified().left(100);
+    return text.left(512).simplified().left(100);
 }
 
 QString humanSize(qint64 bytes)
@@ -180,8 +181,8 @@ bool ClipboardStore::addImageData(const QByteArray &data)
     // The payload normally comes from the source application as valid PNG.
     // Read only the header for the dimensions; the thumbnail provider decodes
     // the image later if it is shown.
-    QByteArray copy = data;
-    QBuffer buffer(&copy);
+    QBuffer buffer;
+    buffer.setData(data);
     int width = 0;
     int height = 0;
     if (buffer.open(QIODevice::ReadOnly)) {
@@ -319,8 +320,11 @@ void ClipboardStore::load()
             entry.width = object.value(QStringLiteral("width")).toInt();
             entry.height = object.value(QStringLiteral("height")).toInt();
             entry.bytes = qint64(object.value(QStringLiteral("bytes")).toDouble());
-            if (entry.file.isEmpty() || !QFileInfo::exists(filePath(entry.file)))
+            if (entry.file.isEmpty()
+                || QFileInfo(entry.file).fileName() != entry.file
+                || !QFileInfo::exists(filePath(entry.file))) {
                 continue;
+            }
         } else {
             entry.kind = TextKind;
             entry.text = object.value(QStringLiteral("text")).toString();
@@ -330,17 +334,16 @@ void ClipboardStore::load()
     }
 
     // Drop image files that no entry references anymore.
+    QSet<QString> referencedFiles;
+    referencedFiles.reserve(m_entries.size());
+    for (const ClipboardEntry &entry : std::as_const(m_entries)) {
+        if (entry.kind == ImageKind && !entry.file.isEmpty())
+            referencedFiles.insert(entry.file);
+    }
     QDir directory(m_directory);
     const QStringList files = directory.entryList({QStringLiteral("*.png")}, QDir::Files);
     for (const QString &name : files) {
-        bool referenced = false;
-        for (const ClipboardEntry &entry : std::as_const(m_entries)) {
-            if (entry.file == name) {
-                referenced = true;
-                break;
-            }
-        }
-        if (!referenced)
+        if (!referencedFiles.contains(name))
             directory.remove(name);
     }
 }
@@ -372,7 +375,7 @@ bool ClipboardStore::save()
 
     QSaveFile file(filePath(IndexName));
     if (!file.open(QIODevice::WriteOnly)
-        || file.write(QJsonDocument(root).toJson(QJsonDocument::Indented)) <= 0
+        || file.write(QJsonDocument(root).toJson(QJsonDocument::Compact)) <= 0
         || !file.commit()) {
         m_lastError = QStringLiteral("Clipboard history could not be saved.");
         return false;
@@ -388,7 +391,8 @@ void ClipboardStore::prune()
     }
 
     if (m_maximumImageBytes > 0) {
-        while (imageBytes() > m_maximumImageBytes) {
+        qint64 totalBytes = imageBytes();
+        while (totalBytes > m_maximumImageBytes) {
             int oldestImage = -1;
             for (int i = int(m_entries.size()) - 1; i >= 0; --i) {
                 if (m_entries.at(i).kind == ImageKind) {
@@ -398,6 +402,7 @@ void ClipboardStore::prune()
             }
             if (oldestImage < 0)
                 break;
+            totalBytes -= m_entries.at(oldestImage).bytes;
             removeAt(oldestImage, true);
         }
     }

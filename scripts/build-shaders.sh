@@ -13,6 +13,11 @@ if [ -z "$qsb" ]; then
     fi
 fi
 
+if ! command -v "$qsb" >/dev/null 2>&1 && [ ! -x "$qsb" ]; then
+    printf 'build-shaders: qsb tool not found (%s)\n' "$qsb" >&2
+    exit 1
+fi
+
 qsb_qt6=0
 if "$qsb" --help 2>&1 | grep -q -- '--qt6'; then
     qsb_qt6=1

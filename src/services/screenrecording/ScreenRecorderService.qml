@@ -35,6 +35,7 @@ QtObject {
     property bool starting: false
     property bool stopping: false
     property bool forcedStop: false
+    property bool _failed: false
     property string lastError: ""
     property string outputPath: ""
     property string requestedScreen: ""
@@ -63,6 +64,7 @@ QtObject {
         root.lastError = "";
         root.outputPath = "";
         root.forcedStop = false;
+        root._failed = false;
         root.requestedScreen = String(screenName ?? "").trim();
         root.starting = true;
         startWatchdog.restart();
@@ -106,6 +108,9 @@ QtObject {
     }
 
     function fail(message): void {
+        if (root._failed)
+            return;
+        root._failed = true;
         root.lastError = String(message ?? "").trim();
         NotificationService.notify("Screen recording failed",
             root.lastError.length > 0 ? root.lastError : "Recording stopped unexpectedly",
@@ -140,12 +145,15 @@ QtObject {
         onExited: (exitCode, exitStatus) => {
             const wasStopping = root.stopping;
             const wasForced = root.forcedStop;
+            const alreadyFailed = root._failed;
             root.recording = false;
             root.starting = false;
             root.stopping = false;
             elapsedTimer.stop();
             stopWatchdog.stop();
             root.forcedStop = false;
+            if (alreadyFailed)
+                return;
             if (wasStopping) {
                 if (!wasForced && exitCode === 0 && root.outputPath.length > 0) {
                     NotificationService.notify("Screen recording saved",

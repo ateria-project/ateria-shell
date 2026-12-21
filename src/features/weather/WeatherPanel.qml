@@ -161,6 +161,7 @@ TransientPanelWindow {
                                 sourceSize.width: 64
                                 sourceSize.height: 64
                                 fillMode: Image.PreserveAspectFit
+                                asynchronous: true
                                 cache: false
                                 smooth: true
                             }

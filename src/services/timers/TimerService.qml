@@ -102,8 +102,9 @@ QtObject {
         root.pomodoroBreak = pomodoro.isBreak === true;
         root.pomodoroStart = Number(pomodoro.start) || 0;
         root.pomodoroCycle = Number(pomodoro.cycle) || 0;
-        root.pomodoroSecondsLeft = Math.max(0,
-            root.pomodoroLapDuration - (root.nowSeconds() - root.pomodoroStart));
+        root.pomodoroSecondsLeft = root.pomodoroRunning
+            ? Math.max(0, root.pomodoroLapDuration - (root.nowSeconds() - root.pomodoroStart))
+            : Math.max(0, root.pomodoroLapDuration);
 
         const stopwatch = state.stopwatch ?? {};
         root.stopwatchRunning = stopwatch.running === true;
@@ -146,12 +147,13 @@ QtObject {
                 root.notify("Pomodoro", qsTr("🔴 Focus: %1 minutes").arg(Math.floor(root.focusTime / 60)));
 
             if (!root.pomodoroBreak)
-                root.pomodoroCycle = (root.pomodoroCycle + 1) % root.cyclesBeforeLongBreak;
+                root.pomodoroCycle = (root.pomodoroCycle + 1) % Math.max(1, root.cyclesBeforeLongBreak);
             root.persist();
         }
 
-        root.pomodoroSecondsLeft = Math.max(0,
-            root.pomodoroLapDuration - (root.nowSeconds() - root.pomodoroStart));
+        root.pomodoroSecondsLeft = root.pomodoroRunning
+            ? Math.max(0, root.pomodoroLapDuration - (root.nowSeconds() - root.pomodoroStart))
+            : Math.max(0, root.pomodoroLapDuration);
     }
 
     function togglePomodoro(): void {
@@ -237,21 +239,21 @@ QtObject {
     // --- Ticking ------------------------------------------------------------
 
     property Timer pomodoroTimer: Timer {
-        interval: 200
+        interval: 1000
         running: root.pomodoroRunning
         repeat: true
         onTriggered: root.refreshPomodoro()
     }
 
     property Timer stopwatchTimer: Timer {
-        interval: 100
+        interval: 1000
         running: root.stopwatchRunning
         repeat: true
         onTriggered: root.stopwatchTime = root.nowTenths() - root.stopwatchStart
     }
 
     property Timer countdownTimer: Timer {
-        interval: 200
+        interval: 1000
         running: root.countdownRunning
         repeat: true
         onTriggered: root.refreshCountdown()
@@ -274,5 +276,11 @@ QtObject {
 
     property FileView writer: FileView {
         path: ""
+        atomicWrites: true
+        preload: false
+        watchChanges: false
+        printErrors: false
+
+        onSaveFailed: error => console.warn("TimerService: could not save timers:", FileViewError.toString(error))
     }
 }

@@ -60,7 +60,7 @@ Item {
             sourceSize.height: Math.max(1, Math.ceil(parent.height))
             visible: root.imagePath !== "" && status === Image.Ready
 
-            layer.enabled: true
+            layer.enabled: root.imagePath !== "" && status === Image.Ready
             layer.effect: MultiEffect {
                 shadowEnabled: true
                 shadowColor: root.outlineColor

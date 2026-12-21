@@ -9,7 +9,6 @@ import qs.src.features.settings.components
 import qs.src.services.workspace
 import qs.src.app
 import qs.src.features.shared
-import qs.src.features.settings.components
 import qs.src.design
 
 TransientPanelWindow {

@@ -57,6 +57,23 @@ QtObject {
         root.previousCpuStats = { total: total, idle: idle };
     }
 
+    function refreshAll(): void {
+        fileMeminfo.reload();
+        fileStat.reload();
+        if (!diskProc.running)
+            diskProc.running = true;
+    }
+
+    onConsumersChanged: {
+        if (root.consumers > 0) {
+            if (root.previousCpuStats === null)
+                root.refreshAll();
+        } else {
+            root.previousCpuStats = null;
+            root.diskTick = 0;
+        }
+    }
+
     property Timer pollTimer: Timer {
         interval: root.updateInterval
         running: root.consumers > 0
@@ -64,11 +81,12 @@ QtObject {
         onTriggered: {
             fileMeminfo.reload();
             fileStat.reload();
-            if (root.diskTick % 10 === 0) {
-                diskProc.running = false;
-                diskProc.running = true;
-            }
             root.diskTick += 1;
+            if (root.diskTick >= 30) {
+                root.diskTick = 0;
+                if (!diskProc.running)
+                    diskProc.running = true;
+            }
         }
     }
 
@@ -99,8 +117,7 @@ QtObject {
     }
 
     Component.onCompleted: {
-        fileMeminfo.reload();
-        fileStat.reload();
-        diskProc.running = true;
+        if (root.consumers > 0)
+            root.refreshAll();
     }
 }

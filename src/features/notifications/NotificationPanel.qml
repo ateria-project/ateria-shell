@@ -9,7 +9,6 @@ import qs.src.design.components
 import qs.src.features.notifications.components
 import qs.src.services.notifications
 import qs.src.app
-import qs.src.features.shared
 import qs.src.design
 
 TransientPanelWindow {

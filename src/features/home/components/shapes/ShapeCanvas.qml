@@ -13,14 +13,14 @@ Canvas {
     property real yOffset: 0
 
     // Internals: size
-    property var bounds: roundedPolygon.calculateBounds()
+    property var bounds: root.roundedPolygon ? root.roundedPolygon.calculateBounds() : [0, 0, 0, 0]
     implicitWidth: bounds[2] - bounds[0]
     implicitHeight: bounds[3] - bounds[1]
 
     // Internals: anim
     property var prevRoundedPolygon: null
     property double progress: 1
-    property var morph: new Morph.Morph(roundedPolygon, roundedPolygon)
+    property var morph: root.roundedPolygon ? new Morph.Morph(root.roundedPolygon, root.roundedPolygon) : null
     property Animation animation: NumberAnimation {
         duration: 350
         easing.type: Easing.BezierSpline
@@ -28,7 +28,12 @@ Canvas {
     }
 
     onRoundedPolygonChanged: {
-        delete root.morph;
+        if (!root.roundedPolygon) {
+            root.morph = null;
+            root.prevRoundedPolygon = null;
+            requestPaint();
+            return;
+        }
         root.morph = new Morph.Morph(root.prevRoundedPolygon ?? root.roundedPolygon, root.roundedPolygon);
         morphBehavior.enabled = false;
         root.progress = 0;

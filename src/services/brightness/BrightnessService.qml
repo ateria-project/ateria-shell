@@ -35,7 +35,8 @@ Singleton {
         ? String(root.primaryDisplay.id ?? root.primaryDisplay.name ?? "") : ""
 
     function initialize(): bool {
-        root.setViewActive(true, null);
+        // Brightness polling stays suspended until QuickSettingsPanel opens.
+        // Do a single initial read so IPC / OSD have baseline values.
         root.refresh();
         return root.available;
     }
@@ -623,7 +624,6 @@ Singleton {
 
     Component.onCompleted: {
         root.componentReady = true;
-        root.refresh();
     }
     onConnectedScreenSignatureChanged: {
         if (root.componentReady)

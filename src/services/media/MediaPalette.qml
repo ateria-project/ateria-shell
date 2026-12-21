@@ -36,11 +36,24 @@ Singleton {
     property bool extractionFailed: false
     property int failureCount: 0
 
+    property bool active: false
     property int _requestToken: 0
     property int _pendingToken: 0
+    property int _paletteToken: 0
     property string _pendingUrl: ""
     property string _pendingPath: ""
     property string _temporaryPath: ""
+    property string _queuedAction: ""
+
+    function setActive(active: bool): void {
+        if (root.active === active)
+            return;
+        root.active = active;
+        if (active)
+            root.schedule();
+        else
+            paletteDebounce.stop();
+    }
 
     function localPath(url: string): string {
         const value = String(url || "");
@@ -69,10 +82,13 @@ Singleton {
     }
 
     function schedule(): void {
+        if (!root.active)
+            return;
         paletteDebounce.restart();
     }
 
     function stopRunning(): void {
+        root._queuedAction = "";
         if (downloadProcess.running)
             downloadProcess.running = false;
         if (paletteProcess.running)
@@ -109,7 +125,10 @@ Singleton {
         }
 
         root.stopRunning();
-        root._temporaryPath = "";
+        if (root._temporaryPath.length > 0) {
+            root.cleanup(root._temporaryPath);
+            root._temporaryPath = "";
+        }
         root._requestToken += 1;
         const token = root._requestToken;
         root._pendingToken = token;
@@ -136,23 +155,37 @@ Singleton {
                 root.failExtraction();
                 return;
             }
-            downloadProcess.exec([
-                "curl", "-fsSL",
-                "--proto", "=https",
-                "--connect-timeout", "10",
-                "--max-time", "20",
-                "--max-filesize", "8388608",
-                "--output", root._pendingPath,
-                root._pendingUrl
-            ]);
+            if (downloadProcess.running) {
+                root._queuedAction = "download";
+                return;
+            }
+            root.startDownload();
             return;
         }
 
         root.colors = root.fallback;
     }
 
+    function startDownload(): void {
+        downloadProcess.exec([
+            "curl", "-fsSL",
+            "--proto", "=https",
+            "--connect-timeout", "10",
+            "--max-time", "20",
+            "--max-filesize", "8388608",
+            "--output", root._pendingPath,
+            root._pendingUrl
+        ]);
+    }
+
     function runMatugen(path: string, temporary: bool, token: int): void {
+        root._pendingPath = path;
         root._temporaryPath = temporary ? path : "";
+        root._paletteToken = token;
+        if (paletteProcess.running) {
+            root._queuedAction = "matugen";
+            return;
+        }
         paletteProcess.exec([
             "matugen", "image", path,
             "--json", "hex",
@@ -232,11 +265,12 @@ Singleton {
     }
 
     property Process downloadProcess: Process {
-        stderr: StdioCollector {
-            id: downloadError
-            waitForEnd: true
-        }
         onExited: (exitCode, exitStatus) => {
+            if (root._queuedAction === "download") {
+                root._queuedAction = "";
+                root.startDownload();
+                return;
+            }
             if (root._pendingToken !== root._requestToken)
                 return;
             if (exitCode !== 0) {
@@ -253,7 +287,18 @@ Singleton {
             waitForEnd: true
         }
         onExited: (exitCode, exitStatus) => {
-            root.parse(paletteOutput.text, exitCode, root._requestToken);
+            if (root._queuedAction === "matugen") {
+                root._queuedAction = "";
+                paletteProcess.exec([
+                    "matugen", "image", root._pendingPath,
+                    "--json", "hex",
+                    "--prefer", "saturation",
+                    "--mode", "dark",
+                    "--dry-run"
+                ]);
+                return;
+            }
+            root.parse(paletteOutput.text, exitCode, root._paletteToken);
         }
     }
 

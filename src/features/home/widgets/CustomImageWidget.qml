@@ -44,29 +44,39 @@ Item {
         width: root.widgetSize
         height: root.widgetSize
 
+        // Draw the shape once into maskShape and reuse maskTexture for both
+        // the shadow and the masked content instead of 3 separate Canvases.
         MaterialShape {
-            id: shadowShape
+            id: maskShape
 
             anchors.fill: parent
             color: Theme.colors.primaryContainer
             shapeName: root.shapeName
-
-            layer.enabled: true
-            layer.effect: MultiEffect {
-                shadowEnabled: true
-                shadowColor: Qt.rgba(0, 0, 0, 0.35)
-                shadowBlur: 0.7
-                shadowOpacity: 1.0
-                autoPaddingEnabled: false
-            }
+            visible: false
         }
 
-        MaterialShape {
+        ShaderEffectSource {
+            id: maskTexture
+
+            anchors.fill: maskShape
+            sourceItem: maskShape
+            hideSource: true
+        }
+
+        MultiEffect {
+            anchors.fill: parent
+            source: maskTexture
+            shadowEnabled: true
+            shadowColor: Qt.rgba(0, 0, 0, 0.35)
+            shadowBlur: 0.7
+            shadowOpacity: 1.0
+            autoPaddingEnabled: false
+        }
+
+        Item {
             id: imageShape
 
             anchors.fill: parent
-            color: Theme.colors.primaryContainer
-            shapeName: root.shapeName
 
             layer.enabled: true
             layer.effect: MultiEffect {
@@ -77,6 +87,11 @@ Item {
                 maskSpreadAtMin: 1.0
             }
 
+            Rectangle {
+                anchors.fill: parent
+                color: Theme.colors.primaryContainer
+            }
+
             Image {
                 anchors.fill: parent
                 source: root.imagePath
@@ -84,8 +99,8 @@ Item {
                 cache: false
                 asynchronous: true
                 antialiasing: true
-                sourceSize.width: parent.width
-                sourceSize.height: parent.height
+                sourceSize.width: Math.max(1, Math.ceil(parent.width))
+                sourceSize.height: Math.max(1, Math.ceil(parent.height))
                 visible: root.imagePath !== ""
             }
 
@@ -113,21 +128,6 @@ Item {
                     root.dropHover = false;
                 }
             }
-        }
-
-        MaterialShape {
-            id: maskShape
-
-            anchors.fill: parent
-            shapeName: root.shapeName
-            visible: false
-        }
-
-        ShaderEffectSource {
-            id: maskTexture
-
-            sourceItem: maskShape
-            hideSource: true
         }
     }
 }

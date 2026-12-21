@@ -38,7 +38,9 @@ QtObject {
     property var _keys: ({})
     property var _schema: ({})
     property var _extra: ({})
-    property string _inFlightText: ""
+    property int _inFlightRevision: 0
+    property int _revision: 0
+    property int _retryAttempts: 0
     property string _lastSavedText: ""
 
     function registerAll() {
@@ -133,9 +135,11 @@ QtObject {
             return true;
 
         key.value = result.value;
+        root._revision += 1;
         root.valueChanged(namespace, name, result.value);
         root.dirty = true;
         root.lastError = "";
+        root._retryAttempts = 0;
 
         // Coalesce every change made in this event-loop turn into one atomic
         // write. The zero-delay timer still persists before the next turn, so
@@ -235,7 +239,8 @@ QtObject {
     }
 
     function finishLoad(text) {
-        const trimmed = String(text || "").trim();
+        const raw = String(text || "");
+        const trimmed = raw.trim();
         let stored = null;
         let needsBackup = false;
 
@@ -258,8 +263,9 @@ QtObject {
         root.applyStored(stored);
         root.ready = true;
         root.loading = false;
-        root._lastSavedText = trimmed;
-        root.dirty = needsBackup || trimmed.length === 0 || trimmed !== root.serialize();
+        const serialized = root.serialize();
+        root._lastSavedText = raw;
+        root.dirty = needsBackup || trimmed.length === 0 || raw !== serialized;
 
         if (needsBackup)
             root.backupThenSave();
@@ -269,17 +275,19 @@ QtObject {
 
     function handleLoadFailure(error) {
         root.loading = false;
-        if (error !== FileViewError.FileNotFound) {
+        const isMissing = error === FileViewError.FileNotFound;
+        if (!isMissing) {
             root.lastError = "Could not read settings: " + FileViewError.toString(error);
             console.warn("SettingsStore:", root.lastError);
         }
         // A missing file is a new install. Any other failure still falls back
         // to defaults, but keeps the error visible and lets the user correct
-        // permissions before the next save.
+        // permissions before the next save instead of overwriting their file.
         root.applyDefaults();
         root.ready = true;
-        root.dirty = true;
-        saveTimer.restart();
+        root.dirty = isMissing;
+        if (isMissing)
+            saveTimer.restart();
     }
 
     function backupThenSave() {
@@ -296,14 +304,16 @@ QtObject {
         if (!root.ready || !root.dirty || root.saving)
             return;
 
-        root._inFlightText = root.serialize();
-        if (root._inFlightText === root._lastSavedText) {
+        const text = root.serialize();
+        if (text === root._lastSavedText) {
             root.dirty = false;
             root.saving = false;
             return;
         }
+        root._inFlightRevision = root._revision;
+        root._lastSavedText = text;
         root.saving = true;
-        settingsWriter.setText(root._inFlightText);
+        settingsWriter.setText(text);
     }
 
     function flush() {
@@ -320,7 +330,7 @@ QtObject {
     }
 
     property Timer retryTimer: Timer {
-        interval: 1000
+        interval: Math.min(60000, 1000 * Math.pow(2, Math.max(0, root._retryAttempts - 1)))
         repeat: false
         onTriggered: root.saveNow()
     }
@@ -345,16 +355,19 @@ QtObject {
 
         onSaved: {
             root.saving = false;
-            root._lastSavedText = root._inFlightText;
-            root.dirty = root.serialize() !== root._inFlightText;
+            root._retryAttempts = 0;
+            root.dirty = root._revision !== root._inFlightRevision;
             if (root.dirty)
                 saveTimer.restart();
         }
         onSaveFailed: error => {
             root.saving = false;
+            root._lastSavedText = "";
+            root._retryAttempts += 1;
             root.lastError = "Could not save settings: " + FileViewError.toString(error);
             console.warn("SettingsStore:", root.lastError);
-            retryTimer.restart();
+            if (root._retryAttempts <= 6)
+                retryTimer.restart();
         }
     }
 

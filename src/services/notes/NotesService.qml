@@ -45,8 +45,8 @@ QtObject {
         const result = NotesData.parse(text);
         root.list = result.items;
         if (result.corrupt) {
-            root.lastError = qsTr("Notes file was corrupt; starting empty");
-            root.save();
+            // Preserve the unreadable file on disk instead of wiping it.
+            root.lastError = qsTr("Notes file was corrupt; leaving it untouched until saved");
         }
     }
 
@@ -103,5 +103,14 @@ QtObject {
 
     property FileView writer: FileView {
         path: ""
+        atomicWrites: true
+        preload: false
+        watchChanges: false
+        printErrors: false
+
+        onSaveFailed: error => {
+            root.lastError = qsTr("Could not save notes: ") + FileViewError.toString(error);
+            console.warn("NotesService:", root.lastError);
+        }
     }
 }

@@ -76,7 +76,7 @@ Rectangle {
             opacity: root.expanded ? 1 : 0
             scale: root.expanded ? 1 : 0.72
             transformOrigin: Item.Right
-            layer.enabled: true
+            layer.enabled: root.expanded || opacity > 0.01
             layer.smooth: true
 
             Row {

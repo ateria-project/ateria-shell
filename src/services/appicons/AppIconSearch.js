@@ -75,7 +75,7 @@ function uniqueNames(iconNames) {
 
 function rootIndex(path, roots) {
     for (let index = 0; index < roots.length; ++index) {
-        const root = trimTrailingSlashes(roots[index]);
+        const root = roots[index];
         if (path === root || path.startsWith(root + "/"))
             return index;
     }
@@ -85,7 +85,7 @@ function rootIndex(path, roots) {
 function candidateScore(path, roots, preferredSize) {
     const lowerPath = path.toLocaleLowerCase();
     const directoryIndex = rootIndex(path, roots);
-    const root = directoryIndex < roots.length ? trimTrailingSlashes(roots[directoryIndex]) : "";
+    const root = directoryIndex < roots.length ? roots[directoryIndex] : "";
     const isUnthemed = root.toLocaleLowerCase().endsWith("/pixmaps");
     // Native app-icon lookup has already failed. Keep standard fallbacks ahead of unrelated themes.
     const sourceTier = lowerPath.includes("/hicolor/") ? 0 : isUnthemed ? 1 : 2;

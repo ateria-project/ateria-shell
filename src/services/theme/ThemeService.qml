@@ -139,11 +139,8 @@ QtObject {
     }
 
     onModeChanged: root.refreshSchedule()
+    onScheduleChanged: root.refreshSchedule()
     onScheduleGenerationChanged: root.refreshSchedule()
-    onSystemPrefersDarkChanged: {
-        if (root.mode === "system")
-            root.scheduleGeneration += 1;
-    }
 
     Component.onCompleted: root.refreshSchedule()
 

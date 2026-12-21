@@ -74,6 +74,7 @@ private:
     bool m_sleeping = false;
     bool m_resolving = false;
     bool m_managerConnected = false;
+    quint64 m_resolveGeneration = 0;
     QString m_userName;
     QString m_lastError;
     QString m_sessionPath;

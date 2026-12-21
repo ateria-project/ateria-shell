@@ -76,16 +76,20 @@ rollback_active=0
 rollback_files=
 rollback_backup=
 rollback_name=
+_active_tmp=
 
 finish() {
     status=$1
+    if [ -n "$_active_tmp" ]; then
+        rm -rf -- "$_active_tmp" 2>/dev/null || true
+    fi
     if [ "$rollback_active" = 1 ]; then
         if [ -n "$rollback_files" ] && [ -f "$rollback_files" ]; then
             while IFS= read -r destination; do
                 rm -f -- "$destination" 2>/dev/null || true
             done < "$rollback_files"
         fi
-        restore_backup "$rollback_backup" 1 >/dev/null 2>&1 || true
+        ( restore_backup "$rollback_backup" 1 ) >/dev/null 2>&1 || true
         warn "could not install $rollback_name; restored the backup"
         rollback_active=0
     fi
@@ -506,7 +510,11 @@ read_manifest() {
                 schema_seen=1
                 ;;
             component)
-                [ -n "$first" ] || fail "invalid or duplicate component id: '$first'"
+                case $first in
+                    ''|.|..|*[!A-Za-z0-9._-]*)
+                        fail "invalid or duplicate component id: '$first'"
+                        ;;
+                esac
                 if [ -d "$work/component.$first" ]; then
                     fail "invalid or duplicate component id: '$first'"
                 fi
@@ -796,14 +804,21 @@ file_hash() { # path
     if [ -f "$1" ]; then
         # sha256sum escapes the line and prefixes the hash with a backslash
         # when the file name contains a backslash or newline.
-        sha256sum -- "$1" 2>/dev/null \
-            | awk '{ hash = $1; sub(/^\\/, "", hash); print hash }'
+        _hash_line=$(sha256sum -- "$1" 2>/dev/null) || return 0
+        set -f
+        set -- $_hash_line
+        set +f
+        _hash=${1#\\}
+        printf '%s\n' "$_hash"
     fi
 }
 
 source_hash() { # file_dir
-    sha256sum -- "$1/content" \
-        | awk '{ hash = $1; sub(/^\\/, "", hash); print hash }'
+    _hash_line=$(sha256sum -- "$1/content") || fail "cannot hash $1/content"
+    set -f
+    set -- $_hash_line
+    set +f
+    printf '%s\n' "${1#\\}"
 }
 
 atomic_write() { # destination, mode; content on stdin
@@ -811,19 +826,23 @@ atomic_write() { # destination, mode; content on stdin
     mkdir -p -- "$_write_directory"
     _write_temporary=$(mktemp "$_write_directory/.$(basename -- "$1").XXXXXX") \
         || fail "cannot write $1"
+    _active_tmp=$_write_temporary
     cat > "$_write_temporary"
     chmod "$2" "$_write_temporary"
     mv -f -- "$_write_temporary" "$1"
+    _active_tmp=
 }
 
 atomic_symlink() { # path, target
     _write_directory=$(dirname -- "$1")
     mkdir -p -- "$_write_directory"
-    _write_temporary=$(mktemp "$_write_directory/.$(basename -- "$1").XXXXXX") \
+    _write_dir_tmp=$(mktemp -d "$_write_directory/.$(basename -- "$1").XXXXXX") \
         || fail "cannot write $1"
-    rm -f -- "$_write_temporary"
-    ln -s -- "$2" "$_write_temporary"
-    mv -f -- "$_write_temporary" "$1"
+    _active_tmp=$_write_dir_tmp
+    ln -s -- "$2" "$_write_dir_tmp/link"
+    mv -f -- "$_write_dir_tmp/link" "$1"
+    rmdir -- "$_write_dir_tmp" 2>/dev/null || true
+    _active_tmp=
 }
 
 install_file() { # file_dir, destination
@@ -1484,12 +1503,8 @@ usage_fail() {
 }
 
 main() {
-    read_manifest
-    prepare_files
-    state_load
-
-    action=
-    component=
+    _cli_action=
+    _cli_component=
     assume_yes=0
     force=0
     while [ "$#" -gt 0 ]; do
@@ -1499,10 +1514,10 @@ main() {
             -h|--help) usage; return 0 ;;
             -*) usage_fail "unrecognized arguments: $1" ;;
             *)
-                if [ -z "$action" ]; then
-                    action=$1
-                elif [ -z "$component" ]; then
-                    component=$1
+                if [ -z "$_cli_action" ]; then
+                    _cli_action=$1
+                elif [ -z "$_cli_component" ]; then
+                    _cli_component=$1
                 else
                     usage_fail "unrecognized arguments: $1"
                 fi
@@ -1511,9 +1526,23 @@ main() {
         shift
     done
 
-    if [ -z "$action" ]; then
+    if [ -z "$_cli_action" ]; then
         usage_fail "the following arguments are required: command"
     fi
+
+    case $_cli_action in
+        list|status|install|update|uninstall) ;;
+        *)
+            usage_fail "argument command: invalid choice: '$_cli_action' (choose from 'list', 'status', 'install', 'update', 'uninstall')"
+            ;;
+    esac
+
+    read_manifest
+    prepare_files
+    state_load
+
+    action=$_cli_action
+    component=$_cli_component
 
     case $action in
         list)

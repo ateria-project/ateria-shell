@@ -50,6 +50,7 @@ Item {
             // The condition icon changes as the forecast updates and Qt's SVG
             // cache keeps a surprisingly large raster per entry. The bar icon
             // is tiny, so decode on demand instead of retaining it.
+            asynchronous: true
             cache: false
             smooth: true
         }

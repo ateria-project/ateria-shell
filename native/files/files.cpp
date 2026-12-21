@@ -34,7 +34,7 @@ bool Files::removeFile(const QString &path)
         return fail(QStringLiteral("Cannot remove an empty file path."));
 
     const QFileInfo info(path);
-    if (!info.exists())
+    if (!info.exists() && !info.isSymLink())
         return succeed();
 
     if (!info.isFile() && !info.isSymLink())

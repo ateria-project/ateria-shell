@@ -82,6 +82,7 @@ T.AbstractButton {
             sourceSize.width: root.iconSourceSize
             sourceSize.height: root.iconSourceSize
             fillMode: Image.PreserveAspectFit
+            asynchronous: true
             opacity: root.active ? 1 : 0.85
             scale: root.active ? 1 : 0.88
             visible: root.iconSource.length > 0 && status !== Image.Error

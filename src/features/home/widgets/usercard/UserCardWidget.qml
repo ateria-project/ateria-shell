@@ -136,16 +136,16 @@ Item {
         onTriggered: root.now = new Date()
     }
 
-    Process {
-        id: uptimeProcess
+    FileView {
+        id: uptimeFile
 
-        command: ["cat", "/proc/uptime"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const seconds = parseFloat(text.trim().split(" ")[0]);
-                if (!isNaN(seconds))
-                    root.uptimeSeconds = Math.floor(seconds);
-            }
+        path: "/proc/uptime"
+        watchChanges: false
+        printErrors: false
+        onLoaded: {
+            const seconds = parseFloat(uptimeFile.text().trim().split(" ")[0]);
+            if (!isNaN(seconds))
+                root.uptimeSeconds = Math.floor(seconds);
         }
     }
 
@@ -154,7 +154,7 @@ Item {
         running: true
         repeat: true
         triggeredOnStart: true
-        onTriggered: uptimeProcess.running = true
+        onTriggered: uptimeFile.reload()
     }
 
     Loader {

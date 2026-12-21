@@ -504,7 +504,7 @@ Item {
                 // changes, so the full-card blur no longer re-runs on every
                 // frame while the wave animates. Half resolution is
                 // unnoticeable under the blur and reduces fill by 4x.
-                layer.enabled: true
+                layer.enabled: artworkA.status === Image.Ready
                 layer.smooth: true
                 layer.textureSize: Qt.size(Math.max(1, Math.round(width / 2)),
                                            Math.max(1, Math.round(height / 2)))
@@ -556,7 +556,7 @@ Item {
                 brightness: 0.0
 
                 // Same cached, half-resolution blur as artworkEffectA.
-                layer.enabled: true
+                layer.enabled: artworkB.status === Image.Ready
                 layer.smooth: true
                 layer.textureSize: Qt.size(Math.max(1, Math.round(width / 2)),
                                            Math.max(1, Math.round(height / 2)))

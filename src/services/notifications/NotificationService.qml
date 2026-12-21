@@ -80,6 +80,7 @@ Singleton {
         const next = root.shellNotifications.slice();
         next.splice(index, 1);
         root.shellNotifications = next;
+        Qt.callLater(() => notification.destroy());
         return true;
     }
 

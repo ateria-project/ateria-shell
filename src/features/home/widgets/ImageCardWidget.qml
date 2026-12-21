@@ -46,12 +46,12 @@ Item {
             Image {
                 anchors.fill: parent
                 source: root.imagePath
+                sourceSize: Qt.size(Math.max(1, Math.ceil(width)), Math.max(1, Math.ceil(height)))
                 visible: root.imagePath !== "" && status === Image.Ready
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
                 cache: false
                 smooth: true
-                mipmap: true
             }
 
             M3Icon {

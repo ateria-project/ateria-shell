@@ -79,7 +79,6 @@ Singleton {
     }
 
     function finishScan(candidates) {
-        const requests = Object.keys(root.inFlightRequests).map(key => root.inFlightRequests[key]);
         const updatedPaths = Object.assign({}, root.resolvedPaths);
         const updatedCandidates = Object.assign({}, root.resolvedCandidates);
         for (const key of Object.keys(root.inFlightRequests)) {

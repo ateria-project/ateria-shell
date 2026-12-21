@@ -81,11 +81,14 @@ ClippingRectangle {
         id: skySource
 
         anchors.fill: parent
+        visible: false
         source: root.artworkSource
+        sourceSize.width: Math.max(1, Math.ceil(root.width))
+        sourceSize.height: Math.max(1, Math.ceil(root.height))
         sourceClipRect: Qt.rect(0, 16, 1280, 60)
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
-        cache: false
+        cache: true
         smooth: true
     }
 
@@ -108,8 +111,8 @@ ClippingRectangle {
         }
     }
 
-    Item {
-        id: sceneSource
+    Image {
+        id: sceneImage
 
         anchors {
             left: parent.left
@@ -117,23 +120,29 @@ ClippingRectangle {
             bottom: parent.bottom
         }
         height: root.sceneHeight
-
-        Image {
-            anchors.fill: parent
-            source: root.artworkSource
-            sourceSize.width: Math.max(1, Math.ceil(root.width))
-            sourceSize.height: Math.max(1, Math.ceil(root.sceneHeight))
-            fillMode: Image.Stretch
-            asynchronous: true
-            cache: false
-            smooth: true
+        source: root.artworkSource
+        sourceSize.width: Math.max(1, Math.ceil(root.width))
+        sourceSize.height: Math.max(1, Math.ceil(root.sceneHeight))
+        fillMode: Image.Stretch
+        asynchronous: true
+        cache: true
+        smooth: true
+        visible: false
+        onStatusChanged: {
+            if (status === Image.Ready)
+                sceneTexture.scheduleUpdate();
         }
+        onWidthChanged: sceneTexture.scheduleUpdate()
+        onHeightChanged: sceneTexture.scheduleUpdate()
     }
 
     Rectangle {
         id: sceneMask
 
-        anchors.fill: sceneSource
+        anchors.fill: sceneImage
+        visible: false
+        onWidthChanged: sceneMaskTexture.scheduleUpdate()
+        onHeightChanged: sceneMaskTexture.scheduleUpdate()
 
         gradient: Gradient {
             GradientStop { position: 0.0; color: "transparent" }
@@ -145,10 +154,10 @@ ClippingRectangle {
     ShaderEffectSource {
         id: sceneTexture
 
-        anchors.fill: sceneSource
-        sourceItem: sceneSource
+        anchors.fill: sceneImage
+        sourceItem: sceneImage
         hideSource: true
-        live: root.active
+        live: false
         smooth: true
     }
 
@@ -158,12 +167,12 @@ ClippingRectangle {
         anchors.fill: sceneMask
         sourceItem: sceneMask
         hideSource: true
-        live: root.active
+        live: false
         smooth: true
     }
 
     MultiEffect {
-        anchors.fill: sceneSource
+        anchors.fill: sceneImage
         source: sceneTexture
         maskEnabled: true
         maskSource: sceneMaskTexture
@@ -233,6 +242,7 @@ ClippingRectangle {
                     sourceSize.width: 96
                     sourceSize.height: 96
                     fillMode: Image.PreserveAspectFit
+                    asynchronous: true
                     cache: false
                     smooth: true
                 }
@@ -309,6 +319,7 @@ ClippingRectangle {
                         sourceSize.width: 64
                         sourceSize.height: 64
                         fillMode: Image.PreserveAspectFit
+                        asynchronous: true
                         smooth: true
                     }
 
