@@ -1,7 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Qt5Compat.GraphicalEffects
+import QtQuick.Effects
 import qs.src.design
 import qs.src.design.components
 import qs.src.services.home
@@ -54,19 +54,20 @@ Item {
             cache: false
             antialiasing: true
             asynchronous: true
-            sourceSize.width: parent.width * 2
-            sourceSize.height: parent.height * 2
+            // Decode at the size it is shown at. The previous 2x texture had
+            // four times the pixels for no visible gain on 1x outputs.
+            sourceSize.width: Math.max(1, Math.ceil(parent.width))
+            sourceSize.height: Math.max(1, Math.ceil(parent.height))
             visible: root.imagePath !== "" && status === Image.Ready
 
             layer.enabled: true
-            layer.effect: DropShadow {
-                horizontalOffset: 0
-                verticalOffset: 0
-                radius: 4
-                spread: root.outlineWidth / 24
-                samples: 24
-                color: root.outlineColor
-                transparentBorder: true
+            layer.effect: MultiEffect {
+                shadowEnabled: true
+                shadowColor: root.outlineColor
+                shadowBlur: 0.1
+                // The outline width maps to how far the silhouette grows.
+                shadowScale: 1 + root.outlineWidth / 320
+                shadowOpacity: 1.0
             }
         }
 

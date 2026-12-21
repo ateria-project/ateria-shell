@@ -1,7 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Qt5Compat.GraphicalEffects
+import Quickshell.Widgets
 import qs.src.design
 import qs.src.design.components
 
@@ -10,6 +10,9 @@ import qs.src.design.components
 // fades in when it becomes ready, and falls back to a music note while there
 // is no usable cover. Loading is left to Qt's image provider so remote and
 // file URLs both work without end4's download process.
+//
+// The rounded clip is ClippingRectangle's border shader rather than a masked
+// offscreen layer: same corners, no extra mask texture or Qt5 effects module.
 Item {
     id: root
 
@@ -23,26 +26,13 @@ Item {
     property color backgroundColor: Theme.colors.surfaceContainerLow
     property bool gradientOverlay: false
 
-    Rectangle {
+    ClippingRectangle {
         anchors.fill: parent
         color: root.backgroundColor
-    }
-
-    Item {
-        id: masked
-
-        anchors.fill: parent
-        layer.enabled: true
-        layer.effect: OpacityMask {
-            maskSource: Rectangle {
-                width: masked.width
-                height: masked.height
-                topLeftRadius: root.topLeftRadius
-                topRightRadius: root.topRightRadius
-                bottomLeftRadius: root.bottomLeftRadius
-                bottomRightRadius: root.bottomRightRadius
-            }
-        }
+        topLeftRadius: root.topLeftRadius
+        topRightRadius: root.topRightRadius
+        bottomLeftRadius: root.bottomLeftRadius
+        bottomRightRadius: root.bottomRightRadius
 
         Image {
             id: artwork
@@ -53,8 +43,10 @@ Item {
             asynchronous: true
             cache: false
             antialiasing: true
-            sourceSize.width: width * 2
-            sourceSize.height: height * 2
+            // One texture pixel per screen pixel: the widget is laid out at
+            // its final size, so a 2x decode only wasted memory.
+            sourceSize.width: Math.max(1, Math.ceil(width))
+            sourceSize.height: Math.max(1, Math.ceil(height))
             opacity: status === Image.Ready ? 1 : 0
 
             Behavior on opacity {

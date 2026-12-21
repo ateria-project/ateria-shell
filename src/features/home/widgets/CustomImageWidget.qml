@@ -1,7 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Qt5Compat.GraphicalEffects
+import QtQuick.Effects
 import qs.src.design
 import qs.src.design.components
 import qs.src.services.home
@@ -9,6 +9,11 @@ import "../components"
 
 // Port of end4's CustomImage: an image masked into a Material shape. Drop an
 // image to set it; the shape is a widget setting.
+//
+// Both effects are MultiEffect now: the shadow is one blurred silhouette pass,
+// and the shape mask reuses MultiEffect's mask stage instead of Qt5Compat's
+// OpacityMask, which kept a whole extra effects module (and its shaders) in
+// memory for every widget process.
 Item {
     id: root
 
@@ -47,30 +52,25 @@ Item {
             visible: false
         }
 
-        DropShadow {
+        MultiEffect {
             anchors.fill: shadowShape
             source: shadowShape
-            radius: 8
-            samples: radius * 2 + 1
-            color: Qt.rgba(0, 0, 0, 0.35)
-            transparentBorder: true
+            shadowEnabled: true
+            shadowColor: Qt.rgba(0, 0, 0, 0.35)
+            shadowBlur: 0.7
+            shadowOpacity: 1.0
+            autoPaddingEnabled: false
         }
 
+        // The masked content is rendered through the effect below, so it is
+        // hidden as a plain item.
         MaterialShape {
             id: imageShape
 
             anchors.fill: parent
             color: Theme.colors.primaryContainer
             shapeName: root.shapeName
-
-            layer.enabled: true
-            layer.effect: OpacityMask {
-                maskSource: MaterialShape {
-                    width: imageShape.width
-                    height: imageShape.height
-                    shapeName: root.shapeName
-                }
-            }
+            visible: false
 
             Image {
                 anchors.fill: parent
@@ -94,19 +94,44 @@ Item {
                     : Theme.colors.onPrimaryContainer
                 visible: root.imagePath === ""
             }
+        }
 
-            DropArea {
-                anchors.fill: parent
-                keys: ["text/uri-list"]
-                onEntered: drag => {
-                    drag.accept(Qt.CopyAction);
-                    root.dropHover = true;
-                }
-                onExited: root.dropHover = false
-                onDropped: drop => {
-                    root.acceptDrop(drop);
-                    root.dropHover = false;
-                }
+        MaterialShape {
+            id: maskShape
+
+            anchors.fill: parent
+            shapeName: root.shapeName
+            visible: false
+        }
+
+        ShaderEffectSource {
+            id: maskTexture
+
+            sourceItem: maskShape
+            hideSource: true
+        }
+
+        MultiEffect {
+            anchors.fill: parent
+            source: imageShape
+            maskEnabled: true
+            maskSource: maskTexture
+            // Soften the threshold so the shape edge does not alias.
+            maskThresholdMin: 0.5
+            maskSpreadAtMin: 1.0
+        }
+
+        DropArea {
+            anchors.fill: parent
+            keys: ["text/uri-list"]
+            onEntered: drag => {
+                drag.accept(Qt.CopyAction);
+                root.dropHover = true;
+            }
+            onExited: root.dropHover = false
+            onDropped: drop => {
+                root.acceptDrop(drop);
+                root.dropHover = false;
             }
         }
     }

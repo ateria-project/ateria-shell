@@ -1,7 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Qt5Compat.GraphicalEffects
+import QtQuick.Effects
 import qs.src.design
 import "ClockConfig.js" as ClockConfig
 import "ClockFormat.js" as ClockFormat
@@ -78,21 +78,11 @@ Item {
             width: root.designWidth * root.stageScale
             height: root.designHeight * root.stageScale
 
-            DropShadow {
-                anchors.fill: glyphStage
-                source: glyphStage
-                color: Theme.colors.shadow
-                radius: 8
-                samples: 16
-                horizontalOffset: 5
-                verticalOffset: 6
-                visible: root.shadowEnabled
-                transparentBorder: true
-            }
-
             Item {
                 id: glyphStage
                 anchors.fill: parent
+                // Drawn by the MultiEffect below (source + shadow).
+                visible: false
 
                 Item {
                     id: tileAFace
@@ -113,7 +103,6 @@ Item {
                 Item {
                     id: tileAPunch
                     anchors.fill: parent
-                    visible: false
 
                     Repeater {
                         model: root.ringSamples(16, root.fringeSize)
@@ -130,12 +119,22 @@ Item {
                     }
                 }
 
-                OpacityMask {
+                ShaderEffectSource {
+                    id: punchASource
+                    sourceItem: tileAPunch
+                    hideSource: true
+                }
+
+                MultiEffect {
                     id: shapeA
                     anchors.fill: parent
                     source: tileAFace
-                    maskSource: tileAPunch
-                    invert: true
+                    maskEnabled: true
+                    maskSource: punchASource
+                    maskInverted: true
+                    // Softened threshold keeps the punched overlap edges clean.
+                    maskThresholdMin: 0.5
+                    maskSpreadAtMin: 1.0
                     z: 0
                 }
 
@@ -158,7 +157,6 @@ Item {
                 Item {
                     id: tileBPunch
                     anchors.fill: parent
-                    visible: false
 
                     Repeater {
                         model: root.ringSamples(16, root.fringeSize)
@@ -174,12 +172,21 @@ Item {
                     }
                 }
 
-                OpacityMask {
+                ShaderEffectSource {
+                    id: punchBSource
+                    sourceItem: tileBPunch
+                    hideSource: true
+                }
+
+                MultiEffect {
                     id: shapeB
                     anchors.fill: parent
                     source: tileBFace
-                    maskSource: tileBPunch
-                    invert: true
+                    maskEnabled: true
+                    maskSource: punchBSource
+                    maskInverted: true
+                    maskThresholdMin: 0.5
+                    maskSpreadAtMin: 1.0
                     z: 1
                 }
 
@@ -202,7 +209,6 @@ Item {
                 Item {
                     id: tileCPunch
                     anchors.fill: parent
-                    visible: false
 
                     Repeater {
                         model: root.ringSamples(16, root.fringeSize)
@@ -217,12 +223,21 @@ Item {
                     }
                 }
 
-                OpacityMask {
+                ShaderEffectSource {
+                    id: punchCSource
+                    sourceItem: tileCPunch
+                    hideSource: true
+                }
+
+                MultiEffect {
                     id: shapeC
                     anchors.fill: parent
                     source: tileCFace
-                    maskSource: tileCPunch
-                    invert: true
+                    maskEnabled: true
+                    maskSource: punchCSource
+                    maskInverted: true
+                    maskThresholdMin: 0.5
+                    maskSpreadAtMin: 1.0
                     z: 2
                 }
 
@@ -261,6 +276,18 @@ Item {
                         anchors.horizontalCenter: parent.horizontalCenter
                     }
                 }
+            }
+
+            MultiEffect {
+                anchors.fill: glyphStage
+                source: glyphStage
+                shadowEnabled: root.shadowEnabled
+                shadowColor: Theme.colors.shadow
+                shadowBlur: 0.7
+                shadowHorizontalOffset: 5
+                shadowVerticalOffset: 6
+                shadowOpacity: 0.6
+                autoPaddingEnabled: false
             }
         }
 

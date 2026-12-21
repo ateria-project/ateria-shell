@@ -1,5 +1,5 @@
 import QtQuick
-import Qt5Compat.GraphicalEffects
+import QtQuick.Effects
 import qs.src.design
 import qs.src.design.components
 
@@ -16,17 +16,9 @@ Item {
     implicitWidth: quoteBox.implicitWidth
     implicitHeight: quoteBox.implicitHeight
 
-    DropShadow {
-        source: quoteBox
-        anchors.fill: quoteBox
-        horizontalOffset: 0
-        verticalOffset: 2
-        radius: 12
-        samples: radius * 2 + 1
-        color: Theme.colors.shadow
-        transparentBorder: true
-    }
-
+    // The pill is drawn by the shadow effect below, so it stays hidden as a
+    // plain item. MultiEffect replaces Qt5Compat's DropShadow (one module and
+    // one blur pipeline for the whole shell).
     Rectangle {
         id: quoteBox
         y: root.pixelOffset ? -26 : 0
@@ -35,6 +27,7 @@ Item {
         implicitHeight: quoteRow.implicitHeight + 4 * 2
         radius: Metrics.radiusMd
         color: Theme.colors.secondaryContainer
+        visible: false
 
         Row {
             id: quoteRow
@@ -59,5 +52,16 @@ Item {
                 font.weight: Font.Normal
             }
         }
+    }
+
+    MultiEffect {
+        anchors.fill: quoteBox
+        source: quoteBox
+        shadowEnabled: true
+        shadowColor: Theme.colors.shadow
+        shadowVerticalOffset: 2
+        shadowBlur: 0.5
+        shadowOpacity: 0.6
+        autoPaddingEnabled: false
     }
 }

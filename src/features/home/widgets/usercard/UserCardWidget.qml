@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import Qt5Compat.GraphicalEffects
 import Quickshell
 import Quickshell.Io
 import qs.src.app
@@ -443,20 +442,6 @@ Item {
                     right: parent.right
                 }
                 height: heroCard.height * 0.62
-                layer.enabled: true
-                layer.effect: OpacityMask {
-                    maskSource: Rectangle {
-                        width: heroWrap.width
-                        height: heroWrap.height
-                        topLeftRadius: heroCard.cardRadius
-                        topRightRadius: heroCard.cardRadius
-                        gradient: Gradient {
-                            GradientStop { position: 0.0; color: "#ffffff" }
-                            GradientStop { position: 0.55; color: "#ffffff" }
-                            GradientStop { position: 1.0; color: "transparent" }
-                        }
-                    }
-                }
 
                 Image {
                     anchors.fill: parent
@@ -465,6 +450,23 @@ Item {
                     asynchronous: true
                     cache: false
                     sourceSize: Qt.size(heroCard.width, heroWrap.height)
+                }
+
+                // Fade the banner into the card with a gradient quad. The card
+                // already clips the rounded corners, so the old offscreen
+                // OpacityMask layer (and the Qt5 effects module it needed)
+                // bought nothing here.
+                Rectangle {
+                    anchors.fill: parent
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: "transparent" }
+                        GradientStop { position: 0.55; color: "transparent" }
+                        GradientStop {
+                            position: 1.0
+                            color: Qt.rgba(heroCard.resolvedTint.r, heroCard.resolvedTint.g,
+                                heroCard.resolvedTint.b, heroCard.resolvedOpacity)
+                        }
+                    }
                 }
             }
 

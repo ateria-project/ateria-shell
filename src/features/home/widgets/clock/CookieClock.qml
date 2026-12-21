@@ -1,7 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Qt5Compat.GraphicalEffects
+import QtQuick.Effects
 import qs.src.design
 import "ClockConfig.js" as ClockConfig
 import "ClockFormat.js" as ClockFormat
@@ -98,19 +98,11 @@ Item {
                     to: 0
                 }
 
-                DropShadow {
-                    anchors.fill: cookieShapes
-                    source: cookieShapes
-                    radius: 8
-                    samples: radius * 2 + 1
-                    color: root.colShadow
-                    transparentBorder: true
-                    visible: root.shadowEnabled
-                }
-
                 Item {
                     id: cookieShapes
                     anchors.fill: parent
+                    // Drawn by the MultiEffect below (source + shadow).
+                    visible: false
 
                     Loader {
                         anchors.fill: parent
@@ -134,6 +126,16 @@ Item {
                             color: root.colBackground
                         }
                     }
+                }
+
+                MultiEffect {
+                    anchors.fill: cookieShapes
+                    source: cookieShapes
+                    shadowEnabled: root.shadowEnabled
+                    shadowColor: root.colShadow
+                    shadowBlur: 0.5
+                    shadowOpacity: 0.7
+                    autoPaddingEnabled: false
                 }
             }
 
