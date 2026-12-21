@@ -101,8 +101,18 @@ Item {
                 Item {
                     id: cookieShapes
                     anchors.fill: parent
-                    // Drawn by the MultiEffect below (source + shadow).
-                    visible: false
+                    // A layer effect keeps the source item visible, so the
+                    // Loader can swap the cookie shape at runtime and the
+                    // texture still updates (an invisible MultiEffect source
+                    // went stale when the shape changed).
+                    layer.enabled: root.shadowEnabled
+                    layer.effect: MultiEffect {
+                        shadowEnabled: true
+                        shadowColor: root.colShadow
+                        shadowBlur: 0.5
+                        shadowOpacity: 0.7
+                        autoPaddingEnabled: false
+                    }
 
                     Loader {
                         anchors.fill: parent
@@ -126,16 +136,6 @@ Item {
                             color: root.colBackground
                         }
                     }
-                }
-
-                MultiEffect {
-                    anchors.fill: cookieShapes
-                    source: cookieShapes
-                    shadowEnabled: root.shadowEnabled
-                    shadowColor: root.colShadow
-                    shadowBlur: 0.5
-                    shadowOpacity: 0.7
-                    autoPaddingEnabled: false
                 }
             }
 

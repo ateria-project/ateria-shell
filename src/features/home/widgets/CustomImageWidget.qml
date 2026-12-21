@@ -13,7 +13,8 @@ import "../components"
 // Both effects are MultiEffect now: the shadow is one blurred silhouette pass,
 // and the shape mask reuses MultiEffect's mask stage instead of Qt5Compat's
 // OpacityMask, which kept a whole extra effects module (and its shaders) in
-// memory for every widget process.
+// memory for every widget process. They run as layer effects so the contents
+// stay in the normal render path and update when the shape or image changes.
 Item {
     id: root
 
@@ -49,28 +50,32 @@ Item {
             anchors.fill: parent
             color: Theme.colors.primaryContainer
             shapeName: root.shapeName
-            visible: false
+
+            layer.enabled: true
+            layer.effect: MultiEffect {
+                shadowEnabled: true
+                shadowColor: Qt.rgba(0, 0, 0, 0.35)
+                shadowBlur: 0.7
+                shadowOpacity: 1.0
+                autoPaddingEnabled: false
+            }
         }
 
-        MultiEffect {
-            anchors.fill: shadowShape
-            source: shadowShape
-            shadowEnabled: true
-            shadowColor: Qt.rgba(0, 0, 0, 0.35)
-            shadowBlur: 0.7
-            shadowOpacity: 1.0
-            autoPaddingEnabled: false
-        }
-
-        // The masked content is rendered through the effect below, so it is
-        // hidden as a plain item.
         MaterialShape {
             id: imageShape
 
             anchors.fill: parent
             color: Theme.colors.primaryContainer
             shapeName: root.shapeName
-            visible: false
+
+            layer.enabled: true
+            layer.effect: MultiEffect {
+                maskEnabled: true
+                maskSource: maskTexture
+                // Soften the threshold so the shape edge does not alias.
+                maskThresholdMin: 0.5
+                maskSpreadAtMin: 1.0
+            }
 
             Image {
                 anchors.fill: parent
@@ -94,6 +99,20 @@ Item {
                     : Theme.colors.onPrimaryContainer
                 visible: root.imagePath === ""
             }
+
+            DropArea {
+                anchors.fill: parent
+                keys: ["text/uri-list"]
+                onEntered: drag => {
+                    drag.accept(Qt.CopyAction);
+                    root.dropHover = true;
+                }
+                onExited: root.dropHover = false
+                onDropped: drop => {
+                    root.acceptDrop(drop);
+                    root.dropHover = false;
+                }
+            }
         }
 
         MaterialShape {
@@ -109,30 +128,6 @@ Item {
 
             sourceItem: maskShape
             hideSource: true
-        }
-
-        MultiEffect {
-            anchors.fill: parent
-            source: imageShape
-            maskEnabled: true
-            maskSource: maskTexture
-            // Soften the threshold so the shape edge does not alias.
-            maskThresholdMin: 0.5
-            maskSpreadAtMin: 1.0
-        }
-
-        DropArea {
-            anchors.fill: parent
-            keys: ["text/uri-list"]
-            onEntered: drag => {
-                drag.accept(Qt.CopyAction);
-                root.dropHover = true;
-            }
-            onExited: root.dropHover = false
-            onDropped: drop => {
-                root.acceptDrop(drop);
-                root.dropHover = false;
-            }
         }
     }
 }
