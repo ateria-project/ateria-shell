@@ -51,17 +51,19 @@ TestCase {
         compare(rects(next), [["a", 3, 2, 2, 2]]);
     }
 
-    function test_add_finds_the_nearest_free_spot() {
+    function test_add_keeps_the_preferred_cell_when_occupied() {
         const existing = [widget("a", 0, 0, 2, 2)];
         const next = HomeLayout.addWidget(existing, widget("b", 0, 0, 2, 2), 12, 8);
-        // The exact cell is taken, so the closest neighbour wins.
-        compare(next.find(item => item.id === "b").x, 2);
+        // Widgets may stack: the taken cell is used as requested.
+        compare(next.find(item => item.id === "b").x, 0);
         compare(next.find(item => item.id === "b").y, 0);
     }
 
-    function test_add_rejects_a_full_screen() {
+    function test_add_allows_a_full_screen_to_stack() {
         const full = [widget("a", 0, 0, 4, 2)];
-        compare(HomeLayout.addWidget(full, widget("b", 0, 0, 2, 2), 4, 2), null);
+        const next = HomeLayout.addWidget(full, widget("b", 0, 0, 2, 2), 4, 2);
+        compare(next.length, 2);
+        compare([next[1].x, next[1].y], [0, 0]);
     }
 
     function test_add_rejects_duplicate_ids() {
@@ -92,11 +94,11 @@ TestCase {
         compare(rects(list), [["a", 0, 0, 2, 2]]);
     }
 
-    function test_move_slides_to_the_nearest_free_spot() {
+    function test_move_keeps_the_target_on_top_of_another_widget() {
         const list = [widget("a", 0, 0, 2, 2), widget("b", 4, 0, 2, 2)];
         const next = HomeLayout.placeWidget(list, "a", { x: 4, y: 0 }, 12, 8);
         const moved = next.find(item => item.id === "a");
-        compare([moved.x, moved.y], [2, 0]);
+        compare([moved.x, moved.y], [4, 0]);
         // The widget already there never moves.
         compare(next.find(item => item.id === "b").x, 4);
     }
@@ -118,7 +120,7 @@ TestCase {
             .find(item => item.id === "a");
         compare([preview.x, preview.y, preview.w, preview.h],
             [committed.x, committed.y, committed.w, committed.h]);
-        compare([preview.x, preview.y], [0, 0]);
+        compare([preview.x, preview.y], [2, 0]);
     }
 
     // --- Resizing -----------------------------------------------------------
@@ -130,9 +132,10 @@ TestCase {
         compare(rects(next), [["a", 0, 0, 4, 1]]);
     }
 
-    function test_resize_rejects_a_collision() {
+    function test_resize_allows_a_collision() {
         const list = [widget("a", 0, 0, 2, 2), widget("b", 2, 0, 2, 2)];
-        compare(HomeLayout.resizeWidget(list, "a", { w: 4, h: 2 }, 12, 8), null);
+        compare(rects(HomeLayout.resizeWidget(list, "a", { w: 4, h: 2 }, 12, 8)),
+            [["a", 0, 0, 4, 2], ["b", 2, 0, 2, 2]]);
     }
 
     function test_resize_keeps_the_widget_on_screen() {
@@ -149,6 +152,15 @@ TestCase {
         compare(HomeLayout.removeWidget(list, "missing").length, 2);
     }
 
+    function test_raise_moves_a_widget_to_the_top_of_the_stack() {
+        const list = [widget("a", 0, 0, 2, 2), widget("b", 2, 0, 2, 2), widget("c", 4, 0, 2, 2)];
+        compare(HomeLayout.raiseWidget(list, "a").map(item => item.id), ["b", "c", "a"]);
+        // Already on top stays put, and the input is untouched.
+        compare(HomeLayout.raiseWidget(list, "c").map(item => item.id), ["a", "b", "c"]);
+        compare(list.map(item => item.id), ["a", "b", "c"]);
+        compare(HomeLayout.raiseWidget(list, "missing"), null);
+    }
+
     // --- Normalizing --------------------------------------------------------
 
     function test_normalize_clamps_to_a_smaller_grid() {
@@ -157,12 +169,11 @@ TestCase {
         compare(rects(next), [["a", 6, 3, 2, 2]]);
     }
 
-    function test_normalize_separates_overlapping_widgets() {
+    function test_normalize_keeps_overlapping_widgets_and_their_order() {
         const list = [widget("a", 0, 0, 2, 2), widget("b", 0, 0, 2, 2)];
         const next = HomeLayout.normalize(list, 12, 8);
-        compare(HomeLayout.overlaps(next[0], next[1]), false);
-        compare(next[0].x + next[0].y, 0);
-        compare(next[1].x + next[1].y > 0, true);
+        compare(HomeLayout.overlaps(next[0], next[1]), true);
+        compare(next.map(item => item.id), ["a", "b"]);
     }
 
     function test_normalize_keeps_screens_independent() {
@@ -185,6 +196,16 @@ TestCase {
         compare(HomeLayout.widgetAt(list, 4, 0), null);
         compare(HomeLayout.widgetAt(list, 5, 1).id, "b");
         compare(HomeLayout.widgetAt(list, 9, 9), null);
+    }
+
+    function test_widget_at_returns_the_topmost_overlap() {
+        const list = [widget("a", 0, 0, 4, 3), widget("b", 1, 1, 2, 2)];
+        // Later entries stack above earlier ones.
+        compare(HomeLayout.widgetAt(list, 1, 1).id, "b");
+        compare(HomeLayout.widgetAt(list, 0, 0).id, "a");
+        // The widget raised by the view wins over the stack.
+        compare(HomeLayout.widgetAt(list, 1, 1, "a").id, "a");
+        compare(HomeLayout.widgetAt(list, 1, 1, "missing").id, "b");
     }
 
     function test_widget_at_handles_invalid_points() {

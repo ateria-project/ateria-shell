@@ -19,6 +19,7 @@ Item {
     required property int cellY
     required property int cellW
     required property int cellH
+    required property int stack
 
     // Config lives in the service rather than a ListModel role: empty JS
     // objects arrive as lists there and break the role's type.
@@ -59,7 +60,9 @@ Item {
     y: host.dragging ? host.dragY : host.targetRect.y
     width: host.resizing ? host.resizeW : host.targetRect.width
     height: host.resizing ? host.resizeH : host.targetRect.height
-    z: host.dragging || host.resizing ? 100 : (host.selected ? 10 : 0)
+    // Layout order is the stacking order; editing lifts a card so its chrome
+    // stays reachable above anything it overlaps.
+    z: host.stack + (host.dragging || host.resizing ? 20000 : (host.selected ? 10000 : 0))
     scale: host.dragging ? 1.03 : 1
 
     Behavior on x {
@@ -234,7 +237,15 @@ Item {
     TapHandler {
         acceptedButtons: Qt.LeftButton
         enabled: host.editing
-        onTapped: host.home.select(host.widgetId)
+        // Overlapping hosts can all receive the tap; only the topmost one
+        // selects itself so the stack never changes under the pointer.
+        onTapped: event => {
+            const cell = host.home.hitCell(event.scenePosition.x, event.scenePosition.y);
+            const hit = HomeService.widgetAt(host.home.outputName, cell.x, cell.y,
+                host.home.selection);
+            if (hit && hit.id === host.widgetId)
+                host.home.select(host.widgetId);
+        }
     }
 
     DragHandler {

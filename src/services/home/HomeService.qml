@@ -110,10 +110,11 @@ QtObject {
         return index < 0 ? null : root.widgets[index];
     }
 
-    // Widget under a grid cell on one screen. Used by the home surface to
-    // decide between the widget menu and the empty-area menu.
-    function widgetAt(screenName, x, y): var {
-        return Layout.widgetAt(Layout.forScreen(root.widgets, String(screenName ?? "")), x, y);
+    // Widget under a grid cell on one screen, topmost first. Used by the home
+    // surface to decide between the widget menu and the empty-area menu.
+    function widgetAt(screenName, x, y, preferredId): var {
+        return Layout.widgetAt(Layout.forScreen(root.widgets, String(screenName ?? "")),
+            x, y, preferredId);
     }
 
     function newId(): string {
@@ -144,8 +145,11 @@ QtObject {
         return root.commit(Layout.removeWidget(root.widgets, id));
     }
 
+    // Moving or resizing raises the widget to the top of the stack, like
+    // grabbing a card on a desk.
     function moveWidget(id, target, columns, rows): bool {
-        return root.commit(Layout.placeWidget(root.widgets, id, target, columns, rows));
+        const placed = Layout.placeWidget(root.widgets, id, target, columns, rows);
+        return root.commit(placed ? Layout.raiseWidget(placed, id) : null);
     }
 
     // Where a widget would land if dropped now; used by the drag ghost.
@@ -154,7 +158,8 @@ QtObject {
     }
 
     function resizeWidget(id, size, columns, rows, minSize, maxSize): bool {
-        return root.commit(Layout.resizeWidget(root.widgets, id, size, columns, rows, minSize, maxSize));
+        const resized = Layout.resizeWidget(root.widgets, id, size, columns, rows, minSize, maxSize);
+        return root.commit(resized ? Layout.raiseWidget(resized, id) : null);
     }
 
     function setWidgetConfig(id, key, value): bool {
@@ -179,8 +184,8 @@ QtObject {
         return root.commit(next);
     }
 
-    // Entering edit mode reflows that screen into the current grid once, so a
-    // resolution change can never leave overlapping widgets while editing.
+    // Entering edit mode clamps that screen into the current grid once, so a
+    // resolution change can never leave widgets outside the editable area.
     function beginEdit(screenName): void {
         const name = String(screenName ?? "");
         if (name.length === 0)

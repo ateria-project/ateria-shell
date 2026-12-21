@@ -107,6 +107,18 @@ PanelWindow {
         };
     }
 
+    // Raw cell under a point, without edit snapping or clamping. Hit tests
+    // must match the widget's actual span, not the nearest drop target, and a
+    // point outside the grid (negative cell) hits nothing.
+    function hitCell(px, py): var {
+        const column = Math.floor((Number(px) - root.gridMargin) / (root.cellWidth + root.gridGap));
+        const row = Math.floor((Number(py) - root.topInset) / (root.cellHeight + root.gridGap));
+        return {
+            x: Number.isFinite(column) ? column : -1,
+            y: Number.isFinite(row) ? row : -1
+        };
+    }
+
     function cellWidthFor(px, startCell): int {
         const span = Math.round((Number(px) + root.gridGap) / (root.cellWidth + root.gridGap));
         const snapped = Math.max(root.snapStep,
@@ -132,40 +144,50 @@ PanelWindow {
         id: widgetModel
     }
 
-    function modelIndex(id): int {
-        for (let index = 0; index < widgetModel.count; ++index) {
-            if (String(widgetModel.get(index).widgetId) === String(id))
-                return index;
-        }
-        return -1;
-    }
-
     function syncWidgets(): void {
         const wanted = HomeService.widgetsForScreen(root.outputName);
+        const wantedIds = new Set(wanted.map(widget => widget.id));
 
         for (let index = widgetModel.count - 1; index >= 0; --index) {
-            const id = String(widgetModel.get(index).widgetId);
-            if (!wanted.some(widget => widget.id === id))
+            if (!wantedIds.has(String(widgetModel.get(index).widgetId)))
                 widgetModel.remove(index);
         }
 
-        for (const widget of wanted) {
-            const index = root.modelIndex(widget.id);
-            if (index < 0) {
+        // id -> row, extended on append so the sync stays linear.
+        const indexById = new Map();
+        for (let index = 0; index < widgetModel.count; ++index)
+            indexById.set(String(widgetModel.get(index).widgetId), index);
+
+        for (let position = 0; position < wanted.length; ++position) {
+            const widget = wanted[position];
+            const index = indexById.get(widget.id);
+            if (index === undefined) {
                 widgetModel.append({
                     widgetId: widget.id,
                     widgetType: widget.type,
                     cellX: widget.x,
                     cellY: widget.y,
                     cellW: widget.w,
-                    cellH: widget.h
+                    cellH: widget.h,
+                    stack: position
                 });
+                indexById.set(widget.id, widgetModel.count - 1);
                 continue;
             }
-            widgetModel.setProperty(index, "cellX", widget.x);
-            widgetModel.setProperty(index, "cellY", widget.y);
-            widgetModel.setProperty(index, "cellW", widget.w);
-            widgetModel.setProperty(index, "cellH", widget.h);
+
+            // Only touch roles that changed: every write re-evaluates the
+            // delegate's geometry bindings.
+            const current = widgetModel.get(index);
+            if (current.cellX !== widget.x)
+                widgetModel.setProperty(index, "cellX", widget.x);
+            if (current.cellY !== widget.y)
+                widgetModel.setProperty(index, "cellY", widget.y);
+            if (current.cellW !== widget.w)
+                widgetModel.setProperty(index, "cellW", widget.w);
+            if (current.cellH !== widget.h)
+                widgetModel.setProperty(index, "cellH", widget.h);
+            if (current.stack !== position)
+                widgetModel.setProperty(index, "stack", position);
         }
     }
 
@@ -554,8 +576,10 @@ PanelWindow {
             acceptedButtons: Qt.RightButton
 
             onTapped: event => {
-                const cell = root.cellFor(event.position.x, event.position.y);
-                const hit = HomeService.widgetAt(root.outputName, cell.x, cell.y);
+                const point = root.hitCell(event.position.x, event.position.y);
+                // The selected widget is raised while editing, so it wins the
+                // hit test over anything it overlaps.
+                const hit = HomeService.widgetAt(root.outputName, point.x, point.y, root.selection);
                 if (root.editing && hit)
                     root.openWidgetMenu(hit.id, event.position.x, event.position.y);
                 else if (root.editing)

@@ -5,8 +5,9 @@
 // Widgets are plain objects: { id, type, screen, x, y, w, h, config }.
 // `x`/`y` is the top-left cell and `w`/`h` the span in cells. Every function
 // leaves its inputs untouched and returns a new list, or null when an edit
-// cannot be placed. Collisions are only checked between widgets on the same
-// screen: each output has an independent grid.
+// cannot be placed. Widgets may overlap: the grid only bounds them, and list
+// order is the stacking order (later entries draw on top). Each screen has an
+// independent grid.
 
 function toInt(value, fallback) {
     const number = Number(value);
@@ -67,6 +68,7 @@ function cloneWidget(widget) {
     };
 }
 
+// Half-open cell rectangles: touching edges do not overlap.
 function overlaps(left, right) {
     return left.x < right.x + right.w && right.x < left.x + left.w
         && left.y < right.y + right.h && right.y < left.y + left.h;
@@ -85,56 +87,6 @@ function indexOfWidget(list, id) {
     return -1;
 }
 
-// Same-screen widgets, optionally excluding the one being edited.
-function widgetsOnScreen(list, screen, ignoreId) {
-    const result = [];
-    for (const widget of list ?? []) {
-        if (!onScreen(widget, screen))
-            continue;
-        if (ignoreId !== undefined && String(widget.id) === String(ignoreId))
-            continue;
-        result.push(widget);
-    }
-    return result;
-}
-
-function collides(list, rect) {
-    for (const widget of list ?? []) {
-        if (overlaps(rect, rectOf(widget)))
-            return true;
-    }
-    return false;
-}
-
-// Nearest free rect to `preferred`, scanning the whole grid so callers never
-// need to reason about rings. Ties resolve top-left first, which keeps the
-// result deterministic.
-function findFreeSpot(list, size, preferred, columns, rows) {
-    const maxColumns = positiveInt(columns, 1);
-    const maxRows = positiveInt(rows, 1);
-    const w = Math.max(1, Math.min(maxColumns, positiveInt(size?.w, 1)));
-    const h = Math.max(1, Math.min(maxRows, positiveInt(size?.h, 1)));
-    const origin = normalizeRect({ x: preferred?.x, y: preferred?.y, w: w, h: h }, maxColumns, maxRows);
-
-    let best = null;
-    let bestScore = Infinity;
-    for (let y = 0; y <= maxRows - h; ++y) {
-        for (let x = 0; x <= maxColumns - w; ++x) {
-            const candidate = { x: x, y: y, w: w, h: h };
-            if (collides(list, candidate))
-                continue;
-            const dx = x - origin.x;
-            const dy = y - origin.y;
-            const score = dx * dx + dy * dy;
-            if (score < bestScore) {
-                best = candidate;
-                bestScore = score;
-            }
-        }
-    }
-    return best;
-}
-
 // Where a widget would land if dropped at `target`, without committing.
 function previewPlacement(list, id, target, columns, rows) {
     const index = indexOfWidget(list, id);
@@ -143,14 +95,7 @@ function previewPlacement(list, id, target, columns, rows) {
 
     const widget = list[index];
     const size = rectOf(widget);
-    const clamped = normalizeRect({ x: target?.x, y: target?.y, w: size.w, h: size.h }, columns, rows);
-    if (!clamped)
-        return null;
-
-    const others = widgetsOnScreen(list, widget.screen, widget.id);
-    if (!collides(others, clamped))
-        return clamped;
-    return findFreeSpot(others, clamped, clamped, columns, rows);
+    return normalizeRect({ x: target?.x, y: target?.y, w: size.w, h: size.h }, columns, rows);
 }
 
 function placeWidget(list, id, target, columns, rows) {
@@ -175,14 +120,7 @@ function addWidget(list, widget, columns, rows) {
     if (!clamped)
         return null;
 
-    const others = widgetsOnScreen(list, candidate.screen);
-    const placement = collides(others, clamped)
-        ? findFreeSpot(others, clamped, clamped, columns, rows)
-        : clamped;
-    if (!placement)
-        return null;
-
-    return (list ?? []).concat([Object.assign(candidate, placement)]);
+    return (list ?? []).concat([Object.assign(candidate, clamped)]);
 }
 
 function resizeWidget(list, id, size, columns, rows, minSize, maxSize) {
@@ -207,8 +145,6 @@ function resizeWidget(list, id, size, columns, rows, minSize, maxSize) {
         w: w,
         h: h
     };
-    if (collides(widgetsOnScreen(list, widget.screen, widget.id), candidate))
-        return null;
 
     const next = list.slice();
     next[index] = Object.assign(cloneWidget(widget), candidate);
@@ -219,32 +155,29 @@ function removeWidget(list, id) {
     return (list ?? []).filter(widget => String(widget.id) !== String(id));
 }
 
-// Clamps every widget into the grid and resolves overlaps after a resolution
-// change. Widgets that cannot find free space keep their clamped cell rather
-// than being dropped - the data always survives.
+// Moves a widget to the end of the list, which is the top of the stack.
+function raiseWidget(list, id) {
+    const widgets = list ?? [];
+    const index = indexOfWidget(widgets, id);
+    if (index < 0)
+        return null;
+
+    const next = widgets.slice();
+    next.push(next.splice(index, 1)[0]);
+    return next;
+}
+
+// Clamps every widget into the grid after a resolution change. Order is
+// preserved because it is the stacking order; overlaps are left alone.
 function normalize(list, columns, rows) {
     const maxColumns = positiveInt(columns, 1);
     const maxRows = positiveInt(rows, 1);
-    const ordered = (list ?? []).slice().sort((left, right) => {
-        if (String(left.screen) !== String(right.screen))
-            return String(left.screen) < String(right.screen) ? -1 : 1;
-        if (toInt(left.y, 0) !== toInt(right.y, 0))
-            return toInt(left.y, 0) - toInt(right.y, 0);
-        if (toInt(left.x, 0) !== toInt(right.x, 0))
-            return toInt(left.x, 0) - toInt(right.x, 0);
-        return String(left.id).localeCompare(String(right.id));
-    });
-
     const result = [];
-    for (const widget of ordered) {
+    for (const widget of list ?? []) {
         const clamped = normalizeRect(rectOf(widget), maxColumns, maxRows);
         if (!clamped)
             continue;
-        const others = widgetsOnScreen(result, widget.screen);
-        const placement = collides(others, clamped)
-            ? (findFreeSpot(others, clamped, clamped, maxColumns, maxRows) ?? clamped)
-            : clamped;
-        result.push(Object.assign(cloneWidget(widget), placement));
+        result.push(Object.assign(cloneWidget(widget), clamped));
     }
     return result;
 }
@@ -253,17 +186,34 @@ function forScreen(list, screen) {
     return (list ?? []).filter(widget => onScreen(widget, screen)).map(widget => cloneWidget(widget));
 }
 
-// Topmost widget containing the given cell point, or null. Overlaps are not
-// allowed, so the first match is the only match.
-function widgetAt(list, x, y) {
+// Topmost widget containing the given cell point, or null. Widgets may
+// overlap, so the list is scanned back to front: later entries draw on top.
+// `preferredId` wins when it contains the point, for a widget the view raises
+// above the stack while it is selected.
+function widgetAt(list, x, y, preferredId) {
     const px = toInt(x, -1);
     const py = toInt(y, -1);
     if (px < 0 || py < 0)
         return null;
-    for (const widget of list ?? []) {
+
+    const widgets = list ?? [];
+    const contains = widget => {
         const rect = rectOf(widget);
-        if (px >= rect.x && px < rect.x + rect.w && py >= rect.y && py < rect.y + rect.h)
-            return widget;
+        return px >= rect.x && px < rect.x + rect.w
+            && py >= rect.y && py < rect.y + rect.h;
+    };
+
+    const preferred = String(preferredId ?? "");
+    if (preferred.length > 0) {
+        for (const widget of widgets) {
+            if (String(widget.id) === preferred && contains(widget))
+                return widget;
+        }
+    }
+
+    for (let index = widgets.length - 1; index >= 0; --index) {
+        if (contains(widgets[index]))
+            return widgets[index];
     }
     return null;
 }

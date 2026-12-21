@@ -12,7 +12,7 @@
 ## Desktop
 
 - **Wallpaper:** folder gallery, display-sized image cache, video transcoding, shader transitions and a crossfade fallback.
-- **Home screen widgets:** placeable desktop widgets on a snapped grid. Right-click the desktop to add or edit; drag to move, resize from the corner, or remove. Twelve widgets ship: clock, calendar, weather, media, resources, to-do, notes, timers, user card, image card, custom image and sticker. Layouts are stored per monitor.
+- **Home screen widgets:** placeable desktop widgets on a snapped grid. Right-click the desktop to add or edit; drag to move, resize from the corner, or remove. Widgets may overlap and stack, and moving one raises it above the rest. Twelve widgets ship: clock, calendar, weather, media, resources, to-do, notes, timers, user card, image card, custom image and sticker. Layouts are stored per monitor.
 - **Theming:** Material 3 color roles generated from the current wallpaper with Matugen. The generated colors are also used by the optional application presets.
 - **Audio visualizer:** Cava bars on a click-through layer below the other surfaces.
 - **Brightness:** internal panel control through `brightnessctl`, with a DDC/CI fallback through `ddcutil`.
