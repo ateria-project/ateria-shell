@@ -1,0 +1,115 @@
+name: Installer
+
+# Exercises install.sh inside a container of every distribution family it
+# supports: a fast dry run, then a real installation.
+
+on:
+  push:
+    paths:
+      - install.sh
+      - tools/**
+      - configs/**
+      - .github/workflows/installer.yml
+  pull_request:
+    paths:
+      - install.sh
+      - tools/**
+      - configs/**
+      - .github/workflows/installer.yml
+  workflow_dispatch:
+
+jobs:
+  dry-run:
+    name: Dry run (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Arch Linux
+            image: archlinux:latest
+          - name: Fedora
+            image: fedora:latest
+          - name: Debian
+            image: debian:stable
+          - name: openSUSE Tumbleweed
+            image: opensuse/tumbleweed:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Accept the defaults
+        run: ./install.sh --dry-run --yes | tee defaults.txt
+      - name: Detects the distribution
+        run: grep -q 'Distro' defaults.txt
+      - name: Interactive answers
+        run: |
+          printf 'n\n1 3\nnone\nall\n\n2\n\ny\nn\ny\n2\nn\nn\n' \
+            | ./install.sh --dry-run | tee interactive.txt
+          grep -q 'cancelled' interactive.txt
+
+  install:
+    name: Install (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    container: ${{ matrix.image }}
+    # Keep the compile step inside a runner's memory budget.
+    env:
+      MAKEFLAGS: -j2
+      CMAKE_GENERATOR: Ninja
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Arch Linux
+            image: archlinux:latest
+            prepare: pacman -Sy --noconfirm
+            expect_quickshell: '1'
+            expect_native: '1'
+          - name: Fedora
+            image: fedora:latest
+            prepare: ':'
+            expect_quickshell: '1'
+            expect_native: '1'
+          - name: Debian
+            image: debian:stable
+            prepare: ':'
+            expect_quickshell: '0'
+            expect_native: '0'
+          - name: openSUSE Tumbleweed
+            image: opensuse/tumbleweed:latest
+            prepare: zypper --non-interactive refresh
+            expect_quickshell: '0'
+            expect_native: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare the package manager
+        run: ${{ matrix.prepare }}
+      - name: Install Ateria
+        run: ./install.sh --yes --no-start
+      - name: Verify the installation
+        env:
+          EXPECT_QUICKSHELL: ${{ matrix.expect_quickshell }}
+          EXPECT_NATIVE: ${{ matrix.expect_native }}
+        run: |
+          set -eu
+          link="$HOME/.config/quickshell/default"
+          test -L "$link"
+          test "$(readlink -f "$link")" = "$GITHUB_WORKSPACE"
+
+          # quickshell is in the official repositories on Arch and Fedora.
+          if [ "$EXPECT_QUICKSHELL" = 1 ]; then
+              command -v quickshell
+          fi
+
+          # The native modules need Qt 6.6 or newer.
+          if [ "$EXPECT_NATIVE" = 1 ]; then
+              test -f "$HOME/.local/share/ateria/qml/Ateria/Clipboard/qmldir"
+          fi
+
+          # Presets are installed for applications that are available.
+          if command -v niri >/dev/null 2>&1; then
+              ./tools/ateria-config status niri | grep -q 'installed'
+          fi
+      - name: Verify the lock screen stack
+        run: test -f /etc/pam.d/ateria-lock

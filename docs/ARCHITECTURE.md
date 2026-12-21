@@ -59,6 +59,7 @@ configs/        managed Niri/Kitty/Foot/Fish presets
 matugen/        palette templates
 assets/         bundled wallpaper, weather art, PAM stack
 tools/          launch, build, runtime, PAM and preset helpers
+install.sh      interactive installer for packages, presets, lock screen and linking
 tests/          QML unit tests plus shell/native tests
 docs/           architecture and performance notes
 ```

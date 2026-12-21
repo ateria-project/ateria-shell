@@ -2,6 +2,18 @@
 
 Ateria is a Quickshell configuration. It runs inside a Niri session and is normally installed as Quickshell's `default` configuration.
 
+## Quick install
+
+From the repository root, run the interactive installer:
+
+```sh
+./install.sh
+```
+
+It detects your distribution, installs the packages you select, builds the native modules, installs the application presets and lock screen support, links the checkout as Quickshell's default configuration and can start the shell. Press Enter at every prompt to accept the defaults. Use `./install.sh --dry-run` to see what it would do, or `--yes` to accept all defaults without prompts.
+
+The manual steps below do the same thing one at a time.
+
 Package names differ between distributions. The dependency section below covers Arch Linux, Fedora, Debian/Ubuntu and openSUSE; on other distributions you will need to find the equivalent packages.
 
 ## Before you start
