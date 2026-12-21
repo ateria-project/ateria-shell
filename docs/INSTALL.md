@@ -2,21 +2,25 @@
 
 Ateria is a Quickshell configuration. It runs inside a Niri session and is normally installed as Quickshell's `default` configuration.
 
-## Quick install
+You can let the interactive installer set everything up, or follow the manual steps.
 
-From the repository root, run the interactive installer:
+## Automated install
+
+Clone the repository and run the installer from its root:
 
 ```sh
+git clone https://github.com/ateria-project/ateria-shell.git ~/Projects/ateria-shell
+cd ~/Projects/ateria-shell
 ./install.sh
 ```
 
 The setup wizard has five steps: runtime packages, optional features, app presets, system integration, and a final review. It detects your distribution, builds the native modules, links the checkout as Quickshell's default configuration and can start the shell. Press Enter at a prompt to accept its displayed default. In the feature and preset menus, enter item numbers to toggle them, `all` or `none` to set the whole list, then press Enter to continue. Use `./install.sh --dry-run` to preview the default plan without prompts or changes, or `./install.sh --yes` to install with the defaults without prompts. Interactive mode requires a terminal.
 
+## Manual install
+
 The manual steps below do the same thing one at a time.
 
-Package names differ between distributions. The dependency section below covers Arch Linux, Fedora, Debian/Ubuntu and openSUSE; on other distributions you will need to find the equivalent packages.
-
-## Before you start
+### Before you start
 
 You need:
 
@@ -25,11 +29,13 @@ You need:
 - Git, CMake, Ninja, a C++20 compiler and `pkgconf` for the native modules.
 - The runtime helpers listed in the next section.
 
-## Install dependencies
+### 1. Install dependencies
 
 These install the shell itself plus the helpers used by individual features: NetworkManager and BlueZ, PipeWire, UPower, Matugen, brightness control, screen recording, Cava and the UI fonts.
 
-### Arch Linux
+Package names differ between distributions. The following covers Arch Linux, Fedora, Debian/Ubuntu and openSUSE; on other distributions you will need to find the equivalent packages.
+
+#### Arch Linux
 
 ```sh
 sudo pacman -S --needed \
@@ -42,7 +48,7 @@ sudo pacman -S --needed \
   ttf-material-symbols-variable
 ```
 
-### Fedora
+#### Fedora
 
 ```sh
 sudo dnf install \
@@ -57,7 +63,7 @@ sudo dnf install \
 
 `ffmpeg-free` is the Fedora build; the full `ffmpeg` is available from RPM Fusion if you need more codecs.
 
-### Debian / Ubuntu
+#### Debian / Ubuntu
 
 ```sh
 sudo apt install \
@@ -68,7 +74,7 @@ sudo apt install \
   brightnessctl ddcutil cava
 ```
 
-### openSUSE
+#### openSUSE
 
 ```sh
 sudo zypper install \
@@ -83,7 +89,7 @@ sudo zypper install \
 
 Multimedia packages on openSUSE may come from the Packman repository depending on your setup.
 
-### Packages that are not in every distribution
+#### Packages that are not in every distribution
 
 Some components are missing from some distributions' repositories. Install them from the sources below if your package manager does not have them:
 
@@ -97,16 +103,14 @@ Some components are missing from some distributions' repositories. Install them 
 
 > If you skip optional helpers, the rest of the shell still runs. The related feature will stay unavailable until you install the missing package.
 
-## Install Ateria
-
-### 1. Clone the repository
+### 2. Clone the repository
 
 ```sh
 git clone https://github.com/ateria-project/ateria-shell.git ~/Projects/ateria-shell
 cd ~/Projects/ateria-shell
 ```
 
-### 2. Link it as the default configuration
+### 3. Link it as the default configuration
 
 ```sh
 mkdir -p ~/.config/quickshell
@@ -115,7 +119,7 @@ ln -sfn "$PWD" ~/.config/quickshell/default
 
 This replaces an existing symlink at that path. If `~/.config/quickshell/default` is a real directory, move it somewhere else first.
 
-### 3. Start the shell
+### 4. Start the shell
 
 ```sh
 ./tools/ateria-shell -d
