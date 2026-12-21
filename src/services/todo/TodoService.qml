@@ -4,6 +4,7 @@ import QtQuick
 import QtCore
 import Quickshell.Io
 import Ateria.Files
+import "TodoData.js" as TodoData
 
 // Persistent to-do list for the todo widget. Same storage contract as notes:
 // plain JSON in the shared ateria data folder.
@@ -30,7 +31,7 @@ QtObject {
             return;
         }
         writer.path = root.todoFile;
-        writer.setText(JSON.stringify({ "version": 1, "tasks": root.list }, null, 2) + "\n");
+        writer.setText(TodoData.serialize(root.list));
     }
 
     function setList(next): void {
@@ -41,21 +42,10 @@ QtObject {
     function loadText(text): void {
         root.loaded = true;
         root.lastError = "";
-        if (String(text ?? "").trim().length === 0) {
-            root.list = [];
-            return;
-        }
-        try {
-            const parsed = JSON.parse(text);
-            const items = Array.isArray(parsed) ? parsed : (parsed?.tasks ?? []);
-            root.list = Array.isArray(items)
-                ? items.filter(item => item && typeof item === "object")
-                    .map(item => ({ "content": String(item.content ?? ""), "done": item.done === true }))
-                    .filter(item => item.content.length > 0)
-                : [];
-        } catch (error) {
+        const result = TodoData.parse(text);
+        root.list = result.items;
+        if (result.corrupt) {
             root.lastError = qsTr("Todo file was corrupt; starting empty");
-            root.list = [];
             root.save();
         }
     }

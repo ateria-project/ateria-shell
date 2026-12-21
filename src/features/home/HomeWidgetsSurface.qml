@@ -6,7 +6,6 @@ import Quickshell
 import Quickshell.Wayland
 import qs.src.app
 import qs.src.design
-import qs.src.design.components
 import qs.src.features.home
 import qs.src.services.home
 import qs.src.services.wallpaper
@@ -549,26 +548,6 @@ PanelWindow {
                 Theme.colors.primary.b, 0.16)
             border.width: 2
             border.color: Theme.colors.primary
-        }
-
-        Column {
-            anchors.centerIn: parent
-            spacing: Metrics.sm
-            visible: widgetModel.count === 0 && !root.editing
-
-            M3Icon {
-                anchors.horizontalCenter: parent.horizontalCenter
-                name: "widgets"
-                size: Metrics.iconLg
-                color: Theme.colors.onSurfaceVariant
-            }
-
-            M3Text {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: qsTr("Right-click to add widgets")
-                role: Typography.TitleSmall
-                muted: true
-            }
         }
 
         TapHandler {

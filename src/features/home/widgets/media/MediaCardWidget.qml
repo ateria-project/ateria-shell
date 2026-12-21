@@ -6,6 +6,7 @@ import qs.src.design
 import qs.src.design.components
 import qs.src.services.media
 import "../../components"
+import "MediaData.js" as MediaData
 
 // Port of end4-pC's media widget (modules/ii/background/widgets/media).
 // end4 switched between five fixed card sizes through a resize handle; the
@@ -49,14 +50,7 @@ Item {
     readonly property bool wide: root.width >= 500
 
     function normalizeArtworkUrl(url): string {
-        const value = String(url ?? "");
-        if (value.length === 0)
-            return "";
-        if (value.startsWith("data:") || value.startsWith("file:/"))
-            return value;
-        if (value.startsWith("/"))
-            return "file://" + value;
-        return value;
+        return MediaData.normalizeArtworkUrl(url);
     }
 
     WidgetCard {

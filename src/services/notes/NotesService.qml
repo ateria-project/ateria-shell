@@ -4,6 +4,7 @@ import QtQuick
 import QtCore
 import Quickshell.Io
 import Ateria.Files
+import "NotesData.js" as NotesData
 
 // Persistent note list for the notes widget. Stored as JSON next to the
 // calendar's local events so everything user-authored lives in one folder.
@@ -30,7 +31,7 @@ QtObject {
             return;
         }
         writer.path = root.notesFile;
-        writer.setText(JSON.stringify({ "version": 1, "notes": root.list }, null, 2) + "\n");
+        writer.setText(NotesData.serialize(root.list));
     }
 
     function setList(next): void {
@@ -41,17 +42,10 @@ QtObject {
     function loadText(text): void {
         root.loaded = true;
         root.lastError = "";
-        if (String(text ?? "").trim().length === 0) {
-            root.list = [];
-            return;
-        }
-        try {
-            const parsed = JSON.parse(text);
-            const items = Array.isArray(parsed) ? parsed : (parsed?.notes ?? []);
-            root.list = Array.isArray(items) ? items.filter(note => note && typeof note === "object") : [];
-        } catch (error) {
+        const result = NotesData.parse(text);
+        root.list = result.items;
+        if (result.corrupt) {
             root.lastError = qsTr("Notes file was corrupt; starting empty");
-            root.list = [];
             root.save();
         }
     }

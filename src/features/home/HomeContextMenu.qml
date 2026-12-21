@@ -13,6 +13,8 @@ Item {
     property real menuX: 0
     property real menuY: 0
     property int highlightedIndex: -1
+    property bool presented: false
+    property int openGeneration: 0
 
     signal closed()
 
@@ -32,16 +34,39 @@ Item {
         root.highlightedIndex = -1;
         root.menuX = Number(px) || 0;
         root.menuY = Number(py) || 0;
+
+        // Same enter/exit choreography as the tray menu: mount hidden, then
+        // animate opacity and a small scale from the anchor corner.
+        closeTimer.stop();
+        root.presented = false;
         menuSurface.visible = true;
-        Qt.callLater(() => menuScope.forceActiveFocus());
+        const generation = ++root.openGeneration;
+        Qt.callLater(() => {
+            if (generation !== root.openGeneration || !menuSurface.visible)
+                return;
+            root.presented = true;
+            menuScope.forceActiveFocus();
+        });
     }
 
     function close(): void {
         if (!menuSurface.visible)
             return;
-        menuSurface.visible = false;
+        root.openGeneration += 1;
+        root.presented = false;
         root.highlightedIndex = -1;
+        closeTimer.restart();
         root.closed();
+    }
+
+    Timer {
+        id: closeTimer
+
+        interval: Motion.durationShort
+        onTriggered: {
+            if (!root.presented)
+                menuSurface.visible = false;
+        }
     }
 
     function moveHighlight(step): void {
@@ -128,6 +153,27 @@ Item {
             height: column.implicitHeight + 8
             radius: Metrics.radiusSm
             surfaceColor: Theme.colors.surfaceContainerHigh
+            transformOrigin: root.flippedY
+                ? (root.flippedX ? Item.BottomRight : Item.BottomLeft)
+                : (root.flippedX ? Item.TopRight : Item.TopLeft)
+            opacity: root.presented ? 1 : 0
+            scale: root.presented ? 1 : 0.92
+
+            readonly property bool flippedX: x > root.menuX + 1
+            readonly property bool flippedY: y > root.menuY + 1
+
+            Behavior on opacity {
+                NumberAnimation { duration: Motion.durationShort; easing.type: Easing.OutCubic }
+            }
+
+            Behavior on scale {
+                enabled: !Motion.reducedMotion
+                NumberAnimation {
+                    duration: Motion.durationExpressiveFastSpatial
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Motion.expressiveGentleSpatialCurve
+                }
+            }
 
             Column {
                 id: column

@@ -33,6 +33,7 @@ A Material 3 desktop shell for [Niri](https://github.com/YaLTeR/niri), built wit
 - **Calendar and weather:** events, public holidays and Open-Meteo forecasts.
 - **Clipboard:** `cliphist` history with search and clear.
 - **Wallpaper:** gallery, video transcoding, shader transitions and Matugen palettes.
+- **Home screen widgets:** placeable desktop widgets on a snapped grid with per-monitor layouts.
 - **Audio visualizer:** Cava bars on a click-through layer.
 - **Lock screen:** PAM authentication, compositor lock and recovery guardian.
 - **Session:** idle display-off, lock and suspend rules.
@@ -56,7 +57,7 @@ Ateria targets Linux with Niri. See [docs/INSTALL.md](docs/INSTALL.md) for packa
 
 ## Credits
 
-Built on [Quickshell](https://quickshell.org/), [Niri](https://github.com/YaLTeR/niri) and [Matugen](https://github.com/InioX/matugen). Holiday data from [Nager.Date](https://github.com/nager/Nager.Date), weather icons from [bignutty/google-weather-icons](https://github.com/bignutty/google-weather-icons). Unsplash photos are credited in `assets/`.
+Built on [Quickshell](https://quickshell.org/), [Niri](https://github.com/YaLTeR/niri) and [Matugen](https://github.com/InioX/matugen). Holiday data from [Nager.Date](https://github.com/nager/Nager.Date), weather icons from [bignutty/google-weather-icons](https://github.com/bignutty/google-weather-icons). Some of the desktop widget designs are ported from [end4-pC](https://github.com/pctrade/end4-pC), and the Material shape geometry comes from Google's Material 3 shapes library (Apache-2.0, license kept alongside it). Unsplash photos are credited in `assets/`.
 
 ## License
 

@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Layouts
 import qs.src.design
 import qs.src.design.components
+import "CalendarGrid.js" as CalendarGrid
 import "../components"
 
 // Port of end4's CalendarWidget. end4 switches between four fixed card sizes
@@ -30,7 +31,7 @@ Item {
         date.setMonth(date.getMonth() + root.monthShift);
         return date;
     }
-    readonly property var weeks: root.getMonthMatrix(root.viewingDate)
+    readonly property var weeks: CalendarGrid.monthMatrix(root.viewingDate, root.today)
 
     Timer {
         interval: 60000
@@ -46,42 +47,11 @@ Item {
     }
 
     function getMonthMatrix(date): var {
-        const year = date.getFullYear();
-        const month = date.getMonth();
-        const firstOfMonth = new Date(year, month, 1);
-        const startOffset = (firstOfMonth.getDay() + 6) % 7;
-        const daysInMonth = new Date(year, month + 1, 0).getDate();
-        const daysInPrevMonth = new Date(year, month, 0).getDate();
-
-        const cells = [];
-        for (let index = 0; index < startOffset; index++)
-            cells.push({ day: daysInPrevMonth - startOffset + index + 1, currentMonth: false, isToday: false });
-
-        for (let day = 1; day <= daysInMonth; day++) {
-            const isToday = root.monthShift === 0
-                && day === root.today.getDate()
-                && month === root.today.getMonth()
-                && year === root.today.getFullYear();
-            cells.push({ day: day, currentMonth: true, isToday: isToday });
-        }
-
-        let nextDay = 1;
-        while (cells.length < 42)
-            cells.push({ day: nextDay++, currentMonth: false, isToday: false });
-
-        const weeks = [];
-        for (let index = 0; index < cells.length; index += 7)
-            weeks.push(cells.slice(index, index + 7));
-        return weeks;
+        return CalendarGrid.monthMatrix(date, root.today);
     }
 
     function getCurrentWeek(): var {
-        const matrix = root.getMonthMatrix(root.viewingDate);
-        for (const week of matrix) {
-            if (week.some(cell => cell.isToday))
-                return week;
-        }
-        return matrix[0];
+        return CalendarGrid.currentWeek(root.viewingDate, root.today);
     }
 
     WidgetCard {
