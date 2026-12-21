@@ -38,15 +38,17 @@ jobs:
             image: opensuse/tumbleweed:latest
     steps:
       - uses: actions/checkout@v4
-      - name: Accept the defaults
-        run: ./install.sh --dry-run --yes | tee defaults.txt
+      - name: Preview the default plan
+        run: ./install.sh --dry-run | tee defaults.txt
       - name: Detects the distribution
         run: grep -q 'Distro' defaults.txt
-      - name: Interactive answers
+      - name: Interactive mode needs a terminal
         run: |
-          printf 'n\n1 3\nnone\nall\n\n2\n\ny\nn\ny\n2\nn\nn\n' \
-            | ./install.sh --dry-run | tee interactive.txt
-          grep -q 'cancelled' interactive.txt
+          if printf '\n' | ./install.sh > interactive.txt 2>&1; then
+            echo 'expected interactive mode to refuse piped input'
+            exit 1
+          fi
+          grep -q 'interactive input is unavailable' interactive.txt
 
   install:
     name: Install (${{ matrix.name }})
