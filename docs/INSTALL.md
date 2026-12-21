@@ -15,7 +15,7 @@ You need:
 
 ## Install dependencies
 
-These install the shell itself plus the helpers used by individual features: NetworkManager and BlueZ, PipeWire, UPower, Matugen, clipboard history, brightness control, screen recording, Cava and the UI fonts.
+These install the shell itself plus the helpers used by individual features: NetworkManager and BlueZ, PipeWire, UPower, Matugen, brightness control, screen recording, Cava and the UI fonts.
 
 ### Arch Linux
 
@@ -25,22 +25,22 @@ sudo pacman -S --needed \
   cmake ninja gcc pkgconf \
   networkmanager libnm bluez bluez-utils \
   pipewire wireplumber upower \
-  niri matugen python libnotify ffmpeg \
-  cliphist wl-clipboard brightnessctl ddcutil gpu-screen-recorder cava \
-  ttf-material-symbols-variable ttf-google-sans ttf-google-sans-code-vf
+  niri matugen ffmpeg \
+  brightnessctl ddcutil gpu-screen-recorder cava \
+  ttf-material-symbols-variable
 ```
 
 ### Fedora
 
 ```sh
 sudo dnf install \
-  quickshell niri matugen cliphist \
+  quickshell niri matugen \
   qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtmultimedia-devel qt6-qtwayland-devel \
   qt6-qt5compat qt6-qtimageformats qt6-qtsvg \
   cmake ninja-build gcc-c++ pkgconf-pkg-config \
   NetworkManager NetworkManager-libnm-devel bluez \
-  pipewire wireplumber upower python3 libnotify ffmpeg-free \
-  wl-clipboard brightnessctl ddcutil cava
+  pipewire wireplumber upower ffmpeg-free \
+  brightnessctl ddcutil cava
 ```
 
 `ffmpeg-free` is the Fedora build; the full `ffmpeg` is available from RPM Fusion if you need more codecs.
@@ -52,21 +52,21 @@ sudo apt install \
   qt6-base-dev qt6-declarative-dev qt6-multimedia-dev qt6-wayland-dev \
   cmake ninja-build g++ pkg-config \
   network-manager libnm-dev bluez \
-  pipewire wireplumber upower python3 libnotify-bin ffmpeg \
-  cliphist wl-clipboard brightnessctl ddcutil cava
+  pipewire wireplumber upower ffmpeg \
+  brightnessctl ddcutil cava
 ```
 
 ### openSUSE
 
 ```sh
 sudo zypper install \
-  niri cliphist \
+  niri \
   qt6-base-devel qt6-declarative-devel qt6-multimedia-devel qt6-wayland-devel \
   qt6-svg qt6-imageformats \
   cmake ninja gcc-c++ pkg-config \
   NetworkManager NetworkManager-devel bluez \
-  pipewire wireplumber upower python3 libnotify-tools ffmpeg \
-  wl-clipboard brightnessctl ddcutil cava
+  pipewire wireplumber upower ffmpeg \
+  brightnessctl ddcutil cava
 ```
 
 Multimedia packages on openSUSE may come from the Packman repository depending on your setup.
@@ -81,7 +81,7 @@ Some components are missing from some distributions' repositories. Install them 
 | niri | Fedora: official or COPR `yalter/niri`. Ubuntu 25.10+: official. Debian: OBS `home:AvengeMedia:danklinux` or pacstall. openSUSE Tumbleweed: official. |
 | matugen | Fedora: official. Debian/Ubuntu: `cargo install matugen` or a GitHub release binary. openSUSE: OBS. |
 | gpu-screen-recorder | Fedora: COPR `brycensranch/gpu-screen-recorder-git`. Other distributions: build from source. |
-| UI fonts | Google Sans, Google Sans Code and Material Symbols. If your distribution has no package, download them and copy the files to `~/.local/share/fonts`, then run `fc-cache -f`. |
+| UI fonts | Material Symbols is packaged on most distributions (Arch: `ttf-material-symbols-variable`). Google Sans and Google Sans Code are not in distribution repositories: on Arch they are AUR packages (`ttf-google-sans`, `ttf-google-sans-code-vf`), and otherwise download them, copy the files to `~/.local/share/fonts` and run `fc-cache -f`. The UI falls back to the system fonts if they are missing. |
 
 > If you skip optional helpers, the rest of the shell still runs. The related feature will stay unavailable until you install the missing package.
 
