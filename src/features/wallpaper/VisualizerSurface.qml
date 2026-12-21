@@ -5,6 +5,7 @@ import qs.src.features.wallpaper.components
 import qs.src.services.audio
 import qs.src.services.media
 import qs.src.services.power
+import qs.src.services.home
 import qs.src.services.session
 import qs.src.services.wallpaper
 import qs.src.services.workspace
@@ -40,6 +41,8 @@ PanelWindow {
     readonly property bool visualizerWanted: root.visualizerEnabled
         && !PowerService.powerSaver
         && !SessionService.suspending
+        // The home screen owns the wallpaper while its grid is being edited.
+        && HomeService.editingScreen !== root.outputName
         && (!WallpaperService.visualizerOnlyWithMedia || MprisService.isPlaying)
         && (root.workspaceView?.visibleWindows ?? []).every(windowData => windowData.floating)
     readonly property bool visualizerActive: root.visualizerWanted && !SessionService.locked

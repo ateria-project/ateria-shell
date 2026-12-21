@@ -15,6 +15,7 @@ The panel has a search box, so you can jump straight to a setting by name.
 | Page | What you can change |
 | --- | --- |
 | Wallpaper & style | Wallpaper folder, selected file and audio visualizer. |
+| Home screen | Desktop widgets and the placement grid. |
 | Appearance | Light, dark, system or scheduled theme, motion and palette style. |
 | Fonts | Interface, display, monospace and emoji font families. |
 | Bar & workspaces | Bar layout and position, workspace labels, clock and taskbar behavior. |

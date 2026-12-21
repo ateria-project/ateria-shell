@@ -5,6 +5,7 @@ import qs.src.core.settings
 import qs.src.services.audio
 import qs.src.services.brightness
 import qs.src.services.font
+import qs.src.services.home
 import qs.src.services.clipboard
 import qs.src.services.screenrecording
 import qs.src.services.session
@@ -45,6 +46,7 @@ Scope {
         FontService.initialize();
         SessionService.initialize();
         WallpaperService.initialize();
+        HomeService.initialize();
         MatugenService.initialize();
         BluetoothService.initialize();
         NetworkService.initialize();

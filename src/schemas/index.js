@@ -4,6 +4,7 @@
 .import "bar.js" as Bar
 .import "calendar.js" as Calendar
 .import "clipboard.js" as Clipboard
+.import "home.js" as Home
 .import "launcher.js" as Launcher
 .import "media.js" as Media
 .import "notifications.js" as Notifications
@@ -20,6 +21,7 @@ const namespaces = {
     bar: Bar.schema,
     calendar: Calendar.schema,
     clipboard: Clipboard.schema,
+    home: Home.schema,
     launcher: Launcher.schema,
     media: Media.schema,
     notifications: Notifications.schema,

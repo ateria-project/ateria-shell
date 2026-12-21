@@ -10,6 +10,7 @@ import qs.src.services.clipboard
 import qs.src.services.notifications
 import qs.src.services.network
 import qs.src.services.osd
+import qs.src.services.home
 import qs.src.services.screenrecording
 import qs.src.services.session
 import qs.src.services.theme
@@ -226,6 +227,44 @@ Scope {
                 guardianError: LockService.guardianError,
                 error: LockService.error,
                 notice: LockService.notice
+            });
+        }
+    }
+
+    IpcHandler {
+        target: "home"
+        function edit(): void { HomeService.beginEdit(WorkspaceService.focusedOutputName); }
+        function done(): void { HomeService.endEdit(); }
+        function toggle(): void {
+            if (HomeService.editingScreen === WorkspaceService.focusedOutputName)
+                HomeService.endEdit();
+            else
+                HomeService.beginEdit(WorkspaceService.focusedOutputName);
+        }
+        function reset(): void { HomeService.resetScreen(WorkspaceService.focusedOutputName); }
+        function resetAll(): void { HomeService.clearAll(); }
+        function add(type: string): bool { return HomeService.requestAdd(type, WorkspaceService.focusedOutputName); }
+        function configure(id: string, key: string, value: string): bool { return HomeService.setWidgetConfig(id, key, value); }
+        function unconfigure(id: string, key: string): bool { return HomeService.clearWidgetConfig(id, key); }
+        function remove(id: string): bool { return HomeService.removeWidget(id); }
+        function setSnap(columns: int): bool { return HomeService.setSnapColumns(columns); }
+        function setCardStyle(style: string): bool { return HomeService.setCardStyle(style); }
+        function setCardOpacity(opacity: real): bool { return HomeService.setCardOpacity(opacity); }
+        function status(): string {
+            return JSON.stringify({
+                editing: HomeService.editingScreen,
+                enabled: HomeService.enabled,
+                columns: HomeService.gridColumns,
+                count: HomeService.widgets.length,
+                widgets: HomeService.widgets.map(widget => ({
+                    id: widget.id,
+                    type: widget.type,
+                    screen: widget.screen,
+                    x: widget.x,
+                    y: widget.y,
+                    w: widget.w,
+                    h: widget.h
+                }))
             });
         }
     }

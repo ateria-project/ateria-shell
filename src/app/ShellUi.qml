@@ -5,6 +5,7 @@ import qs.src.features.bluetooth
 import qs.src.features.calendar
 import qs.src.features.clipboard
 import qs.src.features.weather
+import qs.src.features.home
 import qs.src.features.launcher
 import qs.src.features.lock
 import qs.src.features.wallpaper
@@ -13,6 +14,7 @@ import qs.src.features.osd
 import qs.src.features.quicksettings
 import qs.src.features.settings
 import qs.src.services.bluetooth
+import qs.src.services.home
 
 // The visible shell: one bar per screen plus the surfaces that can be opened.
 // Heavy panels are deferred until first requested and released after their
@@ -33,6 +35,15 @@ Scope {
         model: Quickshell.screens
 
         VisualizerSurface {
+            required property var modelData
+            screen: modelData
+        }
+    }
+
+    Variants {
+        model: HomeService.enabled ? Quickshell.screens : []
+
+        HomeWidgetsSurface {
             required property var modelData
             screen: modelData
         }

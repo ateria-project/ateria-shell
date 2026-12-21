@@ -48,9 +48,9 @@ src/
   core/         settings store and schema validation
   design/       Theme, Typography, Motion, Metrics, M3 components
   features/     bar, launcher, panels, notifications, lock, wallpaper, OSD
-  schemas/      pure settings definitions: appearance, bar, clipboard, launcher,
-                media, notifications, screenrecording, session, typography,
-                wallpaper, weather
+  schemas/      pure settings definitions: appearance, bar, calendar, clipboard,
+                home, launcher, media, notifications, screenrecording, session,
+                typography, wallpaper, weather
   services/     audio, appicons, bar, bluetooth, brightness, clipboard, distro,
                 font, launcher, media, network, notifications, osd, power,
                 screenrecording, session, theme, wallpaper, weather, workspace
@@ -80,10 +80,11 @@ surface on first request and releases it after the close animation.
 `PresentationLayer` separates visual transforms from layout. `SlideTransition`
 and `ScaleFadeTransition` animate it without resizing the layer surface.
 
-Resident surfaces are the wallpaper and visualizer (one per screen), the bar
-(one per screen), OSD, lock surface and IPC. Quick Settings, launcher, calendar,
-clipboard, weather, wallpaper switcher, settings, notification panel/overlay and
-the Bluetooth pairing overlay are deferred.
+Resident surfaces are the wallpaper and visualizer (one per screen), the home
+screen widget layer (one per screen), the bar (one per screen), OSD, lock
+surface and IPC. Quick Settings, launcher, calendar, clipboard, weather,
+wallpaper switcher, settings, notification panel/overlay and the Bluetooth
+pairing overlay are deferred.
 
 ## 5. Settings
 
@@ -112,6 +113,10 @@ adding a setting normally requires only a schema entry. The store supports
 | `ClipboardService` | Supervised `cliphist` capture, search and copy. |
 | `DistroInfo` | `/etc/os-release` identity. |
 | `FontService` | Applies configured interface/monospace fonts. |
+| `HomeService` | Desktop widget instances, per-screen placement and edit state. |
+| `ResourceUsage` | Polled CPU, memory, swap and disk usage for widgets. |
+| `NotesService` / `TodoService` | Persistent notes and tasks in the ateria data folder. |
+| `TimerService` | Pomodoro, stopwatch and countdown state, persisted by wall-clock anchors. |
 | `LauncherSettings` / native search | Desktop-entry index and usage ranking. |
 | `MediaService` / `MprisService` | Active MPRIS player, transport and filters. |
 | `MediaPalette` | Local artwork palette and bounded HTTPS artwork download. |

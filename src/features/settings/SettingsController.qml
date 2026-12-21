@@ -8,7 +8,7 @@ QtObject {
     property string selectedNamespace: ""
 
     readonly property var categories: {
-        const preferredOrder = ["wallpaper", "appearance", "typography", "bar", "session", "calendar", "media", "screenrecording", "weather", "launcher"];
+        const preferredOrder = ["wallpaper", "home", "appearance", "typography", "bar", "session", "calendar", "media", "screenrecording", "weather", "launcher"];
         const names = SettingsStore.namespaces().filter(name => {
             if (name === "example")
                 return false;
@@ -36,6 +36,8 @@ QtObject {
             return { namespaceName, title: qsTr("Wallpaper & style"), description: qsTr("Folders, images, wallpaper"), icon: "palette", tone: "tertiary", group: "appearance" };
         case "appearance":
             return { namespaceName, title: qsTr("Appearance"), description: qsTr("Theme, schedule, motion"), icon: "light_mode", tone: "secondary", group: "appearance" };
+        case "home":
+            return { namespaceName, title: qsTr("Home screen"), description: qsTr("Desktop widgets, grid"), icon: "widgets", tone: "secondary", group: "appearance" };
         case "typography":
             return { namespaceName, title: qsTr("Fonts"), description: qsTr("Interface, monospace, emoji"), icon: "font_download", tone: "secondary", group: "appearance" };
         case "bar":
