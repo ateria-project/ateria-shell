@@ -47,7 +47,7 @@ The preset manager checks for the application command before installing. Install
 
 ## Clipboard history stays empty
 
-Install `cliphist` and `wl-clipboard`, then make sure clipboard capture is enabled in the settings panel. Copying text while the shell is not running will not add entries.
+Clipboard capture is built into the shell. Make sure capture is enabled in the settings panel. Copying text while the shell is not running will not add entries.
 
 ## Brightness controls do nothing
 

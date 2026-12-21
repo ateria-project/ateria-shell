@@ -4,8 +4,20 @@ function normalize(value) {
     return String(value || "").toLocaleLowerCase().replace(/\s+/g, " ").trim();
 }
 
+// C++ list properties arrive as array-like sequences, so accept those too.
+function asArray(value) {
+    if (Array.isArray(value))
+        return value;
+    if (!value || value.length === undefined)
+        return [];
+    const list = [];
+    for (let i = 0; i < value.length; i++)
+        list.push(value[i]);
+    return list;
+}
+
 function createEntryIndex(entries) {
-    const source = Array.isArray(entries) ? entries : [];
+    const source = asArray(entries);
     return {
         "entries": source,
         "records": source.map(entry => ({

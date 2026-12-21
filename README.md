@@ -31,7 +31,7 @@ A Material 3 desktop shell for [Niri](https://github.com/YaLTeR/niri), built wit
 - **Launcher:** fuzzy search over desktop entries, with keyboard navigation.
 - **Notifications:** history, toasts, DND and recording/session alerts.
 - **Calendar and weather:** events, public holidays and Open-Meteo forecasts.
-- **Clipboard:** `cliphist` history with search and clear.
+- **Clipboard:** native clipboard history with search and clear.
 - **Wallpaper:** gallery, video transcoding, shader transitions and Matugen palettes.
 - **Home screen widgets:** placeable desktop widgets on a snapped grid with per-monitor layouts.
 - **Audio visualizer:** Cava bars on a click-through layer.

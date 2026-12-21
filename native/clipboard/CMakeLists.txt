@@ -3,10 +3,14 @@ qt_add_qml_module(ateria_clipboard
     URI Ateria.Clipboard
     VERSION 1.0
     SOURCES
-        clipboardthumbnails.cpp
-        clipboardthumbnails.h
+        clipboardhistory.cpp
+        clipboardhistory.h
         clipboardimageprovider.cpp
         clipboardimageprovider.h
+        clipboardstore.cpp
+        clipboardstore.h
+        clipboardthumbnails.cpp
+        clipboardthumbnails.h
 )
 
 ateria_install_qml_module(ateria_clipboard)

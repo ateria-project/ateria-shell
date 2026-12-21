@@ -1,5 +1,7 @@
 #include "clipboardimageprovider.h"
 
+#include "clipboardstore.h"
+
 #include <QBuffer>
 #include <QDebug>
 #include <QFutureWatcher>
@@ -7,7 +9,6 @@
 #include <QLoggingCategory>
 #include <QMutexLocker>
 #include <QPointer>
-#include <QProcess>
 #include <QQuickTextureFactory>
 #include <QTimer>
 #include <QtConcurrentRun>
@@ -19,7 +20,6 @@ namespace {
 // display without decoding full screenshots.
 constexpr int ThumbnailWidth = 256;
 constexpr int ThumbnailHeight = 160;
-constexpr int DecodeTimeoutMs = 5000;
 // Refuse decompression bombs before QImage allocates the full bitmap.
 constexpr qint64 MaximumSourcePixels = 64LL * 1024 * 1024;
 
@@ -153,8 +153,9 @@ private:
     bool m_finished = false;
 };
 
-ClipboardImageProvider::ClipboardImageProvider(QString cliphistProgram)
-    : m_cliphistProgram(std::move(cliphistProgram))
+ClipboardImageProvider::ClipboardImageProvider(QString directory)
+    : m_directory(directory.isEmpty() ? ClipboardStore::defaultDirectory()
+                                      : std::move(directory))
 {
     m_pool.setMaxThreadCount(WorkerThreads);
     m_pool.setExpiryTimeout(30000);
@@ -198,42 +199,9 @@ QImage ClipboardImageProvider::decode(qint64 id, quint64 generation) const
             return {};
     }
 
-    QProcess process;
-    process.setProgram(m_cliphistProgram);
-    process.setArguments({QStringLiteral("decode"), QString::number(id)});
-    process.setProcessChannelMode(QProcess::SeparateChannels);
-    process.start();
-
-    if (!process.waitForStarted(2000)) {
-        qCWarning(logClipboard).noquote()
-            << "Could not start cliphist:" << process.errorString();
-        return {};
-    }
-
-    if (!process.waitForFinished(DecodeTimeoutMs)) {
-        process.kill();
-        process.waitForFinished();
-        qCWarning(logClipboard) << "Timed out decoding clipboard entry" << id;
-        return {};
-    }
-
-    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
-        const QString errorOutput = QString::fromLocal8Bit(process.readAllStandardError()).trimmed();
-        qCWarning(logClipboard).noquote()
-            << "cliphist decode failed for entry" << id << "with code"
-            << process.exitCode() << errorOutput;
-        return {};
-    }
-
-    QByteArray data = process.readAllStandardOutput();
-    if (data.isEmpty())
-        return {};
-
-    QBuffer buffer(&data);
-    if (!buffer.open(QIODevice::ReadOnly))
-        return {};
-
-    QImageReader reader(&buffer);
+    const QString path = m_directory + QLatin1Char('/')
+        + QString::number(id) + QStringLiteral(".png");
+    QImageReader reader(path);
     reader.setAutoTransform(true);
 
     const QSize limit(ThumbnailWidth, ThumbnailHeight);
@@ -272,9 +240,9 @@ QThreadPool *ClipboardImageProvider::pool()
     return &m_pool;
 }
 
-QString ClipboardImageProvider::cliphistProgram() const
+QString ClipboardImageProvider::directory() const
 {
-    return m_cliphistProgram;
+    return m_directory;
 }
 
 quint64 ClipboardImageProvider::generation() const

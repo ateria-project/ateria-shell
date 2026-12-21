@@ -1,6 +1,6 @@
 #include "../clipboardimageprovider.h"
 
-#include <QBuffer>
+#include <QDir>
 #include <QFile>
 #include <QImage>
 #include <QQuickImageResponse>
@@ -15,48 +15,26 @@ class ClipboardImageProviderTest : public QObject
 
 private slots:
     void decodesAndScalesImage();
+    void keepsSmallImagesAtTheirSize();
     void rejectsInvalidId();
-    void reportsDecoderFailure();
+    void reportsMissingImage();
+    void reportsCorruptImage();
 };
 
 namespace {
 
-QString writeCliphistMock(const QTemporaryDir &directory, const QByteArray &payload, int exitCode)
+QString writeImage(const QTemporaryDir &directory, qint64 id, const QImage &image)
 {
-    const QString payloadPath = directory.filePath(QStringLiteral("payload.bin"));
-    QFile payloadFile(payloadPath);
-    if (!payloadFile.open(QIODevice::WriteOnly))
-        return {};
-
-    payloadFile.write(payload);
-    payloadFile.close();
-
-    const QString scriptPath = directory.filePath(QStringLiteral("cliphist-mock"));
-    QFile script(scriptPath);
-    if (!script.open(QIODevice::WriteOnly | QIODevice::Text))
-        return {};
-
-    if (exitCode == 0) {
-        script.write("#!/bin/sh\ncat \"");
-        script.write(payloadPath.toUtf8());
-        script.write("\"\n");
-    } else {
-        script.write("#!/bin/sh\nexit 1\n");
-    }
-    script.close();
-    script.setPermissions(script.permissions() | QFileDevice::ExeOwner);
-    return scriptPath;
+    const QString path = directory.filePath(QString::number(id) + QStringLiteral(".png"));
+    return image.save(path, "png") ? path : QString();
 }
 
-QByteArray imagePayload()
+QQuickTextureFactory *waitForTexture(QQuickImageResponse *response)
 {
-    QImage image(512, 320, QImage::Format_ARGB32_Premultiplied);
-    image.fill(Qt::red);
-    QByteArray data;
-    QBuffer buffer(&data);
-    buffer.open(QIODevice::WriteOnly);
-    image.save(&buffer, "png");
-    return data;
+    QSignalSpy finished(response, &QQuickImageResponse::finished);
+    if (finished.count() == 0)
+        finished.wait(5000);
+    return response->textureFactory();
 }
 
 } // namespace
@@ -66,21 +44,39 @@ void ClipboardImageProviderTest::decodesAndScalesImage()
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
 
-    const QString mock = writeCliphistMock(directory, imagePayload(), 0);
-    QVERIFY(!mock.isEmpty());
+    QImage image(512, 320, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::red);
+    QVERIFY(!writeImage(directory, 1, image).isEmpty());
 
-    ClipboardImageProvider provider(mock);
+    ClipboardImageProvider provider(directory.path());
     QQuickImageResponse *response = provider.requestImageResponse(QStringLiteral("1"), QSize());
     QVERIFY(response != nullptr);
 
-    QSignalSpy finished(response, &QQuickImageResponse::finished);
-    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
+    QQuickTextureFactory *factory = waitForTexture(response);
     QVERIFY2(response->errorString().isEmpty(), qPrintable(response->errorString()));
-
-    QQuickTextureFactory *factory = response->textureFactory();
     QVERIFY(factory != nullptr);
     QCOMPARE(factory->image().size(), QSize(256, 160));
     QCOMPARE(factory->image().pixelColor(0, 0), QColor(Qt::red));
+    delete factory;
+    delete response;
+}
+
+void ClipboardImageProviderTest::keepsSmallImagesAtTheirSize()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+
+    QImage image(100, 50, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::blue);
+    QVERIFY(!writeImage(directory, 2, image).isEmpty());
+
+    ClipboardImageProvider provider(directory.path());
+    QQuickImageResponse *response = provider.requestImageResponse(QStringLiteral("2"), QSize());
+    QVERIFY(response != nullptr);
+
+    QQuickTextureFactory *factory = waitForTexture(response);
+    QVERIFY(factory != nullptr);
+    QCOMPARE(factory->image().size(), QSize(100, 50));
     delete factory;
     delete response;
 }
@@ -90,12 +86,27 @@ void ClipboardImageProviderTest::rejectsInvalidId()
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
 
-    const QString mock = writeCliphistMock(directory, imagePayload(), 0);
-    QVERIFY(!mock.isEmpty());
+    ClipboardImageProvider provider(directory.path());
+    for (const QString &id : {QStringLiteral("not-an-id"), QStringLiteral("0"),
+                              QStringLiteral("-4")}) {
+        QQuickImageResponse *response = provider.requestImageResponse(id, QSize());
+        QVERIFY(response != nullptr);
 
-    ClipboardImageProvider provider(mock);
-    QQuickImageResponse *response =
-        provider.requestImageResponse(QStringLiteral("not-an-id"), QSize());
+        QSignalSpy finished(response, &QQuickImageResponse::finished);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
+        QVERIFY(!response->errorString().isEmpty());
+        QVERIFY(response->textureFactory() == nullptr);
+        delete response;
+    }
+}
+
+void ClipboardImageProviderTest::reportsMissingImage()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+
+    ClipboardImageProvider provider(directory.path());
+    QQuickImageResponse *response = provider.requestImageResponse(QStringLiteral("9"), QSize());
     QVERIFY(response != nullptr);
 
     QSignalSpy finished(response, &QQuickImageResponse::finished);
@@ -105,16 +116,18 @@ void ClipboardImageProviderTest::rejectsInvalidId()
     delete response;
 }
 
-void ClipboardImageProviderTest::reportsDecoderFailure()
+void ClipboardImageProviderTest::reportsCorruptImage()
 {
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
 
-    const QString mock = writeCliphistMock(directory, {}, 1);
-    QVERIFY(!mock.isEmpty());
+    QFile file(directory.filePath(QStringLiteral("3.png")));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("this is not an image");
+    file.close();
 
-    ClipboardImageProvider provider(mock);
-    QQuickImageResponse *response = provider.requestImageResponse(QStringLiteral("2"), QSize());
+    ClipboardImageProvider provider(directory.path());
+    QQuickImageResponse *response = provider.requestImageResponse(QStringLiteral("3"), QSize());
     QVERIFY(response != nullptr);
 
     QSignalSpy finished(response, &QQuickImageResponse::finished);

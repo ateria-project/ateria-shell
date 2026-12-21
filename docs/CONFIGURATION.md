@@ -66,7 +66,7 @@ Run the commands from the repository root. See [configs/README.md](../configs/RE
 | `~/.local/share/ateria/qml/` | Installed native QML modules. |
 | `~/.cache/ateria/` | Wallpaper and image caches, media artwork and the generated Cava configuration. |
 | `~/.cache/quickshell/` | Quickshell's own runtime cache. |
-| `~/.cache/cliphist/db` | Clipboard history. |
+| `~/.cache/ateria/clipboard/` | Clipboard history index and image entries. |
 | `~/Movies/Screen Recordings/` | Default screen-recording output. |
 
 ## Environment variables

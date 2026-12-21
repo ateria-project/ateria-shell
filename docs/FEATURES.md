@@ -24,7 +24,7 @@
 
 ## Clipboard
 
-- **History:** stores clipboard entries with `cliphist`. Entries can be searched, copied and cleared.
+- **History:** stores clipboard entries in the shell. Entries can be searched, copied and cleared.
 
 ## Lock screen and session
 

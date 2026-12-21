@@ -9,14 +9,14 @@
 
 class ClipboardImageResponse;
 
-// Decodes cliphist image entries in memory. Decoding runs on a small worker
-// pool so the QML image-loading thread is never blocked by cliphist.
+// Decodes stored clipboard image entries in memory. Decoding runs on a small
+// worker pool so the QML image-loading thread is never blocked.
 class ClipboardImageProvider : public QQuickAsyncImageProvider
 {
     Q_OBJECT
 
 public:
-    explicit ClipboardImageProvider(QString cliphistProgram = QStringLiteral("cliphist"));
+    explicit ClipboardImageProvider(QString directory = QString());
 
     QQuickImageResponse *requestImageResponse(const QString &id,
                                               const QSize &requestedSize) override;
@@ -24,7 +24,7 @@ public:
     void clearCache();
 
     QThreadPool *pool();
-    QString cliphistProgram() const;
+    QString directory() const;
     quint64 generation() const;
 
     QImage cachedImage(qint64 id) const;
@@ -40,7 +40,7 @@ private:
     mutable QMutex m_cacheMutex;
     QCache<qint64, QImage> m_cache{CacheBudgetBytes};
     QSet<qint64> m_failed;
-    QString m_cliphistProgram;
+    QString m_directory;
     QThreadPool m_pool;
     quint64 m_generation = 0;
 };

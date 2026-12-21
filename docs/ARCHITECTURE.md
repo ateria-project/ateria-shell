@@ -59,7 +59,7 @@ configs/        managed Niri/Kitty/Foot/Fish presets
 matugen/        palette templates
 assets/         bundled wallpaper, weather art, PAM stack
 tools/          launch, build, runtime, PAM and preset helpers
-tests/          QML unit tests plus shell/Python/native tests
+tests/          QML unit tests plus shell/native tests
 docs/           architecture and performance notes
 ```
 
@@ -110,7 +110,7 @@ adding a setting normally requires only a schema entry. The store supports
 | `BarSettings` | Typed view of the bar schema. |
 | `BluetoothService` | BlueZ adapter/device state and pairing agent. |
 | `BrightnessService` | `brightnessctl`, `ddcutil` fallback and debounced writes. |
-| `ClipboardService` | Supervised `cliphist` capture, search and copy. |
+| `ClipboardService` | Native clipboard capture, history, search and copy. |
 | `DistroInfo` | `/etc/os-release` identity. |
 | `FontService` | Applies configured interface/monospace fonts. |
 | `HomeService` | Desktop widget instances, per-screen placement and edit state. |
@@ -143,7 +143,7 @@ coalesce rapid config changes and recover from transient failures.
 | --- | --- |
 | `Ateria.Audio` | Cava spectrum frame parsing. |
 | `Ateria.Bluetooth` | BlueZ adapter/device operations and pairing. |
-| `Ateria.Clipboard` | Clipboard parsing helpers. |
+| `Ateria.Clipboard` | Native clipboard capture, history store and image thumbnails. |
 | `Ateria.Files` | Native directory creation and file removal for services. |
 | `Ateria.Fonts` | Font enumeration and application. |
 | `Ateria.Icons` | Asynchronous fallback icon directory search. |
@@ -172,7 +172,7 @@ sh scripts/check-layering.sh
 sh tests/test_ateria_env.sh
 sh tests/test_ateria_runtime.sh
 sh tests/test_lock_guardian.sh
-python3 tests/test_config_manager.py
+sh tests/test_config_manager.sh
 ```
 
 QML tests cover pure formatting, schema validation, source/media normalization,
