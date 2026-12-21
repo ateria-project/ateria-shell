@@ -15,7 +15,7 @@ T.AbstractButton {
     hoverEnabled: true
     implicitWidth: 30
     implicitHeight: 28
-    onClicked: SurfaceController.toggle("launcher", root.screen)
+    onClicked: SurfaceController.toggle("launcher", root.screen, true)
 
     background: Rectangle {
         radius: Metrics.radiusSm

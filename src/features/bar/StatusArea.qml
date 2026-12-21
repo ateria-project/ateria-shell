@@ -19,7 +19,7 @@ T.AbstractButton {
     readonly property color iconColor: root.active ? Theme.accentContent("status") : Theme.colors.onSurface
     readonly property color alertColor: root.active ? root.iconColor : Theme.colors.error
 
-    onClicked: SurfaceController.toggle("quicksettings", root.screen)
+    onClicked: SurfaceController.toggle("quicksettings", root.screen, true)
     focusPolicy: Qt.StrongFocus
     hoverEnabled: true
     horizontalPadding: 10

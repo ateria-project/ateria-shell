@@ -15,7 +15,7 @@ T.AbstractButton {
     hoverEnabled: true
     implicitWidth: 30
     implicitHeight: 28
-    onClicked: SurfaceController.toggle("wallpaper", root.screen)
+    onClicked: SurfaceController.toggle("wallpaper", root.screen, true)
 
     HoverHandler {
         cursorShape: Qt.PointingHandCursor

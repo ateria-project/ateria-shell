@@ -70,6 +70,6 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: SurfaceController.toggle("weather", root.screen)
+        onClicked: SurfaceController.toggle("weather", root.screen, true)
     }
 }

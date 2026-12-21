@@ -34,7 +34,7 @@ T.AbstractButton {
     hoverEnabled: true
     Accessible.role: Accessible.Button
     Accessible.name: "Open calendar"
-    onClicked: SurfaceController.toggle("calendar", root.screen)
+    onClicked: SurfaceController.toggle("calendar", root.screen, true)
     scale: root.down ? 0.96 : 1
 
     HoverHandler {

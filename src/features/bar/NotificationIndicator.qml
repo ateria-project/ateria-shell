@@ -27,7 +27,7 @@ T.AbstractButton {
     Accessible.name: root.doNotDisturb
         ? "Do Not Disturb enabled"
         : (root.notificationCount > 0 ? root.notificationCount + " notifications" : "No notifications")
-    onClicked: SurfaceController.toggle("notifications", root.screen)
+    onClicked: SurfaceController.toggle("notifications", root.screen, true)
 
     HoverHandler {
         cursorShape: Qt.PointingHandCursor

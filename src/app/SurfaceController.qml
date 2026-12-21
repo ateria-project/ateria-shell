@@ -98,7 +98,11 @@ Singleton {
         return PanelAnchor.anchoredX(anchorX, panelWidth, screenWidth, margin, fallbackX);
     }
 
-    function open(id: string, screen): void {
+    // Only panels opened by a bar widget should anchor to it. Shortcuts and
+    // other callers leave useTriggerAnchor unset, so they open at the
+    // surface's default position instead of wherever the bar was last hovered
+    // or focused (for example, a workspace cell).
+    function open(id: string, screen, useTriggerAnchor): void {
         const target = screen ?? root.preferredScreen("");
         const targetName = String(target?.name ?? "");
 
@@ -112,7 +116,7 @@ Singleton {
             root._surfaces = next;
         }
 
-        const anchor = root.triggerAnchorFor(targetName);
+        const anchor = useTriggerAnchor === true ? root.triggerAnchorFor(targetName) : -1;
         if (Number(root._anchors[id] ?? -1) !== anchor) {
             const nextAnchors = Object.assign({}, root._anchors);
             nextAnchors[id] = anchor;
@@ -128,11 +132,11 @@ Singleton {
             root.active = "";
     }
 
-    function toggle(id: string, screen): void {
+    function toggle(id: string, screen, useTriggerAnchor): void {
         if (root.active === id)
             root.close(id);
         else
-            root.open(id, screen);
+            root.open(id, screen, useTriggerAnchor);
     }
 
     function closeAll(): void {
