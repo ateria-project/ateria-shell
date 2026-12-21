@@ -61,13 +61,16 @@ Item {
     readonly property var currentHour: WeatherService.displayHourly.length > 0
         ? WeatherService.displayHourly[0]
         : null
-    readonly property string humidityLabel: "--"
+    readonly property string humidityLabel: WeatherService.humidityText.length > 0
+        ? WeatherService.humidityText : "--"
     readonly property string rainLabel: root.currentHour
         && Number.isFinite(Number(root.currentHour.precipitation))
         ? Math.round(Number(root.currentHour.precipitation)) + "%"
         : "--"
-    readonly property string windLabel: "--"
-    readonly property string visibilityLabel: "--"
+    readonly property string windLabel: WeatherService.windText.length > 0
+        ? WeatherService.windText : "--"
+    readonly property string visibilityLabel: WeatherService.visibilityText.length > 0
+        ? WeatherService.visibilityText : "--"
     readonly property string sunriseLabel: root.timeLabel(WeatherService.sunriseTime)
     readonly property string sunsetLabel: root.timeLabel(WeatherService.sunsetTime)
     readonly property string weatherIcon: root.weatherIconName(

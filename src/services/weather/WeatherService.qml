@@ -13,6 +13,15 @@ QtObject {
     readonly property bool enabled: WeatherSettings.enabled
     readonly property bool available: root.enabled && root.hasData
     readonly property string unitLabel: WeatherSettings.units === WeatherSettings.imperial ? "F" : "C"
+    readonly property bool imperialUnits: WeatherSettings.units === WeatherSettings.imperial
+    readonly property string humidityText: root.hasData ? Math.round(root.humidity) + "%" : ""
+    readonly property string windText: root.hasData
+        ? Math.round(root.windSpeed) + (root.imperialUnits ? " mph" : " km/h") : ""
+    readonly property string visibilityText: root.hasData
+        ? (root.imperialUnits
+            ? (root.visibilityMeters / 1609.344).toFixed(1) + " mi"
+            : (root.visibilityMeters / 1000).toFixed(1) + " km")
+        : ""
     readonly property string temperatureText: root.hasData ? Math.round(root.temperature) + "°" : ""
     readonly property string conditionText: root.conditionFor(root.weatherCode)
     readonly property string feelsLikeText: root.hasData ? Math.round(root.apparentTemperature) + "°" : ""
@@ -62,6 +71,9 @@ QtObject {
     property string lastError: ""
     property real temperature: 0
     property real apparentTemperature: 0
+    property int humidity: 0
+    property real windSpeed: 0
+    property real visibilityMeters: 0
     property real high: 0
     property real low: 0
     property int weatherCode: -1
@@ -427,12 +439,14 @@ QtObject {
             + root.latitude
             + "&longitude="
             + root.longitude
-            + "&current=temperature_2m,apparent_temperature,weather_code,is_day"
+            + "&current=temperature_2m,apparent_temperature,weather_code,is_day,relative_humidity_2m,wind_speed_10m,visibility"
             + "&hourly=temperature_2m,weather_code,precipitation_probability,is_day"
             + "&daily=weather_code,sunrise,sunset,temperature_2m_max,temperature_2m_min"
             + "&timezone=auto&forecast_days=10"
             + "&temperature_unit="
-            + unit;
+            + unit
+            + "&wind_speed_unit="
+            + (WeatherSettings.units === WeatherSettings.imperial ? "mph" : "kmh");
 
         root.requestJson(url, function(data) {
             if (token !== root.requestToken)
@@ -457,6 +471,9 @@ QtObject {
 
             root.temperature = currentTemperature;
             root.apparentTemperature = currentApparent;
+            root.humidity = Math.round(Number(current.relative_humidity_2m) || 0);
+            root.windSpeed = Number(current.wind_speed_10m) || 0;
+            root.visibilityMeters = Number(current.visibility) || 0;
             root.weatherCode = Number(current.weather_code);
             root.isDay = Number(current.is_day) === 1;
             root.high = currentHigh;
